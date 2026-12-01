@@ -7,19 +7,10 @@
 
   <title>기사 | FANTUBE ARCHIVE MEDIA</title>
 
-  <meta
-    name="description"
-    id="meta-description"
-    content="FANTUBE ARCHIVE MEDIA의 K-POP 및 문화·연예 뉴스"
-  >
-
+  <meta name="description" id="meta-description" content="FANTUBE ARCHIVE MEDIA의 K-POP 및 문화·연예 뉴스">
   <meta name="robots" content="index, follow">
 
-  <link
-    rel="canonical"
-    id="canonical-url"
-    href="https://fantubearchive.com/"
-  >
+  <link rel="canonical" id="canonical-url" href="https://fantubearchive.com/">
 
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="FANTUBE ARCHIVE MEDIA">
@@ -49,9 +40,7 @@
       text-decoration: none;
     }
 
-    .article-back:hover {
-      opacity: 0.6;
-    }
+    .article-back:hover { opacity: 0.6; }
 
     .article-title {
       font-size: clamp(30px, 5vw, 52px);
@@ -75,6 +64,48 @@
     .article-body p {
       margin: 0 0 24px;
       white-space: pre-wrap;
+    }
+
+    .article-body h2 {
+      font-size: 1.45em;
+      line-height: 1.5;
+      margin: 36px 0 18px;
+    }
+
+    .article-body h3 {
+      font-size: 1.2em;
+      line-height: 1.5;
+      margin: 30px 0 15px;
+    }
+
+    .article-body h4 {
+      font-size: 1.08em;
+      line-height: 1.5;
+      margin: 25px 0 12px;
+    }
+
+    .article-body ul,
+    .article-body ol {
+      margin: 0 0 24px;
+      padding-left: 30px;
+    }
+
+    .article-body li {
+      margin-bottom: 7px;
+    }
+
+    .article-body blockquote {
+      margin: 24px 0;
+      padding: 14px 20px;
+      border-left: 3px solid #5c8dff;
+      background: rgba(128,128,128,.08);
+      color: inherit;
+    }
+
+    .article-body a {
+      color: #5c8dff;
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
 
     .article-photo {
@@ -164,16 +195,13 @@
 </head>
 
 <body>
-
   <main class="article-page">
 
     <a class="article-back" href="/news-list.html">
       ← NEWS 목록으로
     </a>
 
-    <p class="news-category" id="article-category">
-      NEWS
-    </p>
+    <p class="news-category" id="article-category">NEWS</p>
 
     <h1 class="article-title" id="article-title">
       기사를 불러오는 중입니다.
@@ -190,12 +218,7 @@
     <article class="article-body" id="article-content" hidden>
 
       <figure class="article-photo" id="article-photo" hidden>
-        <img
-          id="article-image"
-          src=""
-          alt=""
-        >
-
+        <img id="article-image" src="" alt="">
         <figcaption>
           <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
         </figcaption>
@@ -210,234 +233,284 @@
       </p>
 
     </article>
-
   </main>
 
   <script>
+  (() => {
+    "use strict";
+
     const API_URL = "/api/articles";
     const SITE_URL = "https://fantubearchive.com";
 
-    /*
-      새 기사 주소:
-      /news/기사슬러그
+    const ALLOWED_TAGS = new Set([
+      "P","BR","STRONG","B","EM","I","U","S","STRIKE",
+      "SPAN","DIV","H2","H3","H4","UL","OL","LI",
+      "BLOCKQUOTE","A","SUB","SUP"
+    ]);
 
-      기존 주소 호환:
-      /news?slug=기사슬러그
-      /gisa?slug=기사슬러그
-      /gisa?id=기사ID
-    */
+    const DROP_TAGS = new Set([
+      "SCRIPT","STYLE","IFRAME","OBJECT","EMBED","SVG",
+      "VIDEO","AUDIO","FORM","INPUT","BUTTON","META","LINK"
+    ]);
 
     function getArticleSlug() {
       const pathParts = window.location.pathname
         .split("/")
         .filter(Boolean);
 
-      if (
-        pathParts.length >= 2 &&
-        pathParts[0] === "news"
-      ) {
+      if (pathParts.length >= 2 && pathParts[0] === "news") {
         try {
           return decodeURIComponent(pathParts[1]);
-        } catch (error) {
+        } catch {
           return pathParts[1];
         }
       }
 
-      const params = new URLSearchParams(
-        window.location.search
-      );
-
+      const params = new URLSearchParams(window.location.search);
       return params.get("slug") || "";
     }
 
     function getArticleId() {
-      const params = new URLSearchParams(
-        window.location.search
-      );
-
+      const params = new URLSearchParams(window.location.search);
       return params.get("id") || "";
     }
 
     const slug = getArticleSlug();
     const id = getArticleId();
 
-    const titleElement =
-      document.getElementById("article-title");
+    const titleElement = document.getElementById("article-title");
+    const categoryElement = document.getElementById("article-category");
+    const metaElement = document.getElementById("article-meta");
+    const statusElement = document.getElementById("article-status");
+    const contentElement = document.getElementById("article-content");
+    const textElement = document.getElementById("article-text");
+    const photoElement = document.getElementById("article-photo");
+    const imageElement = document.getElementById("article-image");
 
-    const categoryElement =
-      document.getElementById("article-category");
+    const canonicalElement = document.getElementById("canonical-url");
+    const descriptionElement = document.getElementById("meta-description");
+    const ogTitleElement = document.getElementById("og-title");
+    const ogDescriptionElement = document.getElementById("og-description");
+    const ogUrlElement = document.getElementById("og-url");
+    const ogImageElement = document.getElementById("og-image");
+    const twitterTitleElement = document.getElementById("twitter-title");
+    const twitterDescriptionElement = document.getElementById("twitter-description");
+    const twitterImageElement = document.getElementById("twitter-image");
 
-    const metaElement =
-      document.getElementById("article-meta");
-
-    const statusElement =
-      document.getElementById("article-status");
-
-    const contentElement =
-      document.getElementById("article-content");
-
-    const textElement =
-      document.getElementById("article-text");
-
-    const photoElement =
-      document.getElementById("article-photo");
-
-    const imageElement =
-      document.getElementById("article-image");
-
-    const canonicalElement =
-      document.getElementById("canonical-url");
-
-    const descriptionElement =
-      document.getElementById("meta-description");
-
-    const ogTitleElement =
-      document.getElementById("og-title");
-
-    const ogDescriptionElement =
-      document.getElementById("og-description");
-
-    const ogUrlElement =
-      document.getElementById("og-url");
-
-    const ogImageElement =
-      document.getElementById("og-image");
-
-    const twitterTitleElement =
-      document.getElementById("twitter-title");
-
-    const twitterDescriptionElement =
-      document.getElementById("twitter-description");
-
-    const twitterImageElement =
-      document.getElementById("twitter-image");
-
-
-    // 날짜 표시
     function formatDate(value) {
       if (!value) return "";
 
       const date = new Date(value);
-
-      if (Number.isNaN(date.getTime())) {
-        return String(value);
-      }
+      if (Number.isNaN(date.getTime())) return String(value);
 
       return new Intl.DateTimeFormat("ko-KR", {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
         timeZone: "Asia/Seoul"
-      })
-        .format(date)
-        .replace(/\. /g, ".")
-        .replace(/\.$/, "");
+      }).format(date).replace(/\. /g,".").replace(/\.$/,"");
     }
 
-
-    // 새 기사 주소 생성
     function makeCanonical(article) {
       const articleSlug = article.slug || slug;
 
       if (articleSlug) {
-        return SITE_URL + "/news/" +
-          encodeURIComponent(articleSlug);
+        return SITE_URL + "/news/" + encodeURIComponent(articleSlug);
       }
 
       return SITE_URL + "/";
     }
 
-
-    // 본문 데이터가 새 이미지 블록 형식인지 확인
     function parseStructuredBody(body) {
-      if (typeof body !== "string") {
-        return null;
-      }
+      if (typeof body !== "string") return null;
 
       try {
         const parsed = JSON.parse(body);
 
         if (
           parsed &&
-          parsed.version === 1 &&
+          (parsed.version === 1 || parsed.version === 2) &&
           Array.isArray(parsed.blocks)
         ) {
-          return parsed.blocks;
+          return parsed;
         }
-      } catch (error) {
-        // 기존 일반 텍스트 본문이면 아래에서 처리
-      }
+      } catch {}
 
       return null;
     }
 
+    /*
+      관리자 페이지와 같은 허용 목록을 사용해
+      저장된 HTML 본문에서도 위험한 태그와 속성을 제거한다.
+    */
+    function sanitizeRichHTML(input) {
+      const doc = new DOMParser().parseFromString(
+        String(input || ""),
+        "text/html"
+      );
 
-    // SEO 설명용 텍스트 추출
-    function extractBodyText(body) {
-      const blocks = parseStructuredBody(body);
+      function cleanNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return document.createTextNode(node.textContent || "");
+        }
 
-      if (blocks) {
-        return blocks
-          .filter(block => block && block.type === "text")
-          .map(block => String(block.text || ""))
-          .join(" ");
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          return document.createDocumentFragment();
+        }
+
+        const tag = node.tagName.toUpperCase();
+
+        if (DROP_TAGS.has(tag)) {
+          return document.createDocumentFragment();
+        }
+
+        const children = document.createDocumentFragment();
+
+        Array.from(node.childNodes).forEach(child => {
+          children.appendChild(cleanNode(child));
+        });
+
+        if (!ALLOWED_TAGS.has(tag)) {
+          return children;
+        }
+
+        const element = document.createElement(tag.toLowerCase());
+
+        if (tag === "A") {
+          const href = node.getAttribute("href") || "";
+
+          try {
+            const url = new URL(href, SITE_URL);
+
+            if (["http:","https:","mailto:"].includes(url.protocol)) {
+              element.setAttribute("href",url.href);
+
+              if (url.protocol !== "mailto:") {
+                element.setAttribute("target","_blank");
+                element.setAttribute("rel","noopener noreferrer");
+              }
+            }
+          } catch {}
+        }
+
+        const style = node.getAttribute("style") || "";
+
+        for (const declaration of style.split(";")) {
+          const colon = declaration.indexOf(":");
+          if (colon < 1) continue;
+
+          const property = declaration.slice(0,colon).trim().toLowerCase();
+          const value = declaration.slice(colon + 1).trim();
+
+          if (!value || /url\s*\(|expression\s*\(|javascript:|!important/i.test(value)) {
+            continue;
+          }
+
+          if (property === "font-size") {
+            if (/^(?:[0-9]{1,2}(?:\.[0-9]+)?)(?:px|pt|em|rem|%)$/i.test(value)) {
+              element.style.fontSize = value;
+            }
+          }
+
+          if (property === "color" || property === "background-color") {
+            if (globalThis.CSS && CSS.supports("color",value)) {
+              element.style.setProperty(property,value);
+            }
+          }
+
+          if (property === "font-weight" && /^(normal|bold|[1-9]00)$/i.test(value)) {
+            element.style.fontWeight = value;
+          }
+
+          if (property === "font-style" && /^(normal|italic|oblique)$/i.test(value)) {
+            element.style.fontStyle = value;
+          }
+
+          if (property === "text-decoration" && /^(none|underline|line-through|overline)(\s+(underline|line-through|overline))*$/i.test(value)) {
+            element.style.textDecoration = value;
+          }
+
+          if (property === "text-align" && /^(left|right|center|justify|start|end)$/i.test(value)) {
+            element.style.textAlign = value;
+          }
+
+          if (property === "vertical-align" && /^(baseline|sub|super|middle)$/i.test(value)) {
+            element.style.verticalAlign = value;
+          }
+        }
+
+        element.appendChild(children);
+        return element;
       }
 
-      return String(body || "")
-        .replace(/<[^>]*>/g, " ");
+      const output = document.createElement("div");
+
+      Array.from(doc.body.childNodes).forEach(node => {
+        output.appendChild(cleanNode(node));
+      });
+
+      return output;
     }
 
+    function extractBodyText(body) {
+      const structured = parseStructuredBody(body);
 
-    // 기사 설명 생성
-    function makeDescription(body, title) {
+      if (structured) {
+        const pieces = [];
+
+        structured.blocks.forEach(block => {
+          if (!block || typeof block !== "object") return;
+
+          if (block.type === "text") {
+            pieces.push(String(block.text || ""));
+          } else if (block.type === "html") {
+            const clean = sanitizeRichHTML(block.html || "");
+            pieces.push(clean.textContent || "");
+          }
+        });
+
+        return pieces.join(" ");
+      }
+
+      return String(body || "").replace(/<[^>]*>/g," ");
+    }
+
+    function makeDescription(body,title) {
       const cleanText = extractBodyText(body)
-        .replace(/\s+/g, " ")
+        .replace(/\s+/g," ")
         .trim();
 
-      if (cleanText) {
-        return cleanText.slice(0, 155);
-      }
+      if (cleanText) return cleanText.slice(0,155);
 
       return `${title} | FANTUBE ARCHIVE MEDIA`;
     }
 
+    function getSafeImageUrl(value) {
+      const rawUrl = String(value || "").trim();
+      if (!rawUrl) return "";
 
-    // SEO 메타데이터 갱신
-    function updateSEO(article) {
-      const title =
-        article.title || "FANTUBE ARCHIVE MEDIA";
+      try {
+        const url = new URL(rawUrl,SITE_URL);
 
-      const description =
-        makeDescription(article.body, title);
-
-      const canonical =
-        makeCanonical(article);
-
-      const rawImageUrl =
-        String(article.thumbnail_url || "").trim();
-
-      let imageUrl = "";
-
-      if (rawImageUrl) {
-        try {
-          const parsedUrl = new URL(rawImageUrl, SITE_URL);
-
-          if (
-            parsedUrl.protocol === "https:" ||
-            parsedUrl.protocol === "http:"
-          ) {
-            imageUrl = parsedUrl.href;
-          }
-        } catch (error) {
-          imageUrl = "";
+        if (url.protocol !== "https:" && url.protocol !== "http:") {
+          return "";
         }
-      }
 
-      document.title =
-        `${title} | FANTUBE ARCHIVE MEDIA`;
+        return url.href;
+      } catch {
+        return "";
+      }
+    }
+
+    function updateSEO(article) {
+      const title = article.title || "FANTUBE ARCHIVE MEDIA";
+      const description = makeDescription(article.body,title);
+      const canonical = makeCanonical(article);
+      const imageUrl = getSafeImageUrl(article.thumbnail_url);
+
+      document.title = `${title} | FANTUBE ARCHIVE MEDIA`;
 
       canonicalElement.href = canonical;
-
       descriptionElement.content = description;
 
       ogTitleElement.content = title;
@@ -456,12 +529,10 @@
       }
     }
 
-
-    // 텍스트 블록을 문단으로 표시
     function renderTextBlock(text) {
       const normalized = String(text || "")
-        .replace(/\r\n/g, "\n")
-        .replace(/\r/g, "\n");
+        .replace(/\r\n/g,"\n")
+        .replace(/\r/g,"\n");
 
       const paragraphs = normalized
         .split(/\n\s*\n/)
@@ -475,41 +546,19 @@
       }
     }
 
-
-    // 이미지 주소 검사
-    function getSafeImageUrl(value) {
-      const rawUrl = String(value || "").trim();
-
-      if (!rawUrl) return "";
-
-      try {
-        const url = new URL(rawUrl, SITE_URL);
-
-        if (
-          url.protocol !== "https:" &&
-          url.protocol !== "http:"
-        ) {
-          return "";
-        }
-
-        return url.href;
-      } catch (error) {
-        return "";
-      }
+    function renderHTMLBlock(html) {
+      const safeFragment = sanitizeRichHTML(html);
+      textElement.appendChild(safeFragment);
     }
 
-
-    // 본문 이미지 표시
     function renderInlineImage(block) {
       const imageUrl = getSafeImageUrl(block.url);
-
       if (!imageUrl) return;
 
       const figure = document.createElement("figure");
       figure.className = "article-inline-photo";
 
       const img = document.createElement("img");
-
       img.src = imageUrl;
       img.alt = String(block.caption || "기사 사진");
       img.loading = "lazy";
@@ -528,25 +577,20 @@
       textElement.appendChild(figure);
     }
 
-
-    // 기사 본문 표시
     function renderBody(body) {
       textElement.replaceChildren();
 
-      const blocks = parseStructuredBody(body);
+      const structured = parseStructuredBody(body);
 
-      // 새 형식: 텍스트와 이미지 블록을 순서대로 표시
-      if (blocks) {
-        for (const block of blocks) {
-          if (!block || typeof block !== "object") {
-            continue;
-          }
+      if (structured) {
+        for (const block of structured.blocks) {
+          if (!block || typeof block !== "object") continue;
 
           if (block.type === "text") {
             renderTextBlock(block.text);
-          }
-
-          if (block.type === "image") {
+          } else if (block.type === "html" && structured.version === 2) {
+            renderHTMLBlock(block.html || "");
+          } else if (block.type === "image") {
             renderInlineImage(block);
           }
         }
@@ -560,7 +604,7 @@
         return;
       }
 
-      // 기존 형식: 일반 텍스트 본문 호환
+      // 기존 일반 텍스트 기사 호환
       renderTextBlock(body);
 
       if (!textElement.hasChildNodes()) {
@@ -570,12 +614,8 @@
       }
     }
 
-
-    // 대표 이미지 표시
     function renderThumbnail(article) {
-      const imageUrl = getSafeImageUrl(
-        article.thumbnail_url
-      );
+      const imageUrl = getSafeImageUrl(article.thumbnail_url);
 
       if (!imageUrl) {
         photoElement.hidden = true;
@@ -583,8 +623,7 @@
         return;
       }
 
-      imageElement.alt =
-        article.title || "기사 대표 사진";
+      imageElement.alt = article.title || "기사 대표 사진";
 
       imageElement.onload = () => {
         photoElement.hidden = false;
@@ -599,21 +638,14 @@
       photoElement.hidden = false;
     }
 
-
-    // 기사 불러오기
     async function loadArticle() {
-
       if (!slug && !id) {
-        titleElement.textContent =
-          "기사를 찾을 수 없습니다.";
+        titleElement.textContent = "기사를 찾을 수 없습니다.";
 
         statusElement.textContent =
           "기사 주소가 올바르지 않습니다. 뉴스 목록에서 다시 선택해 주세요.";
 
-        document.querySelector(
-          'meta[name="robots"]'
-        ).content = "noindex, follow";
-
+        document.querySelector('meta[name="robots"]').content = "noindex, follow";
         return;
       }
 
@@ -622,36 +654,22 @@
         : "id=" + encodeURIComponent(id);
 
       try {
-
-        const response = await fetch(
-          `${API_URL}?${key}`,
-          {
-            headers: {
-              "Accept": "application/json"
-            },
-            cache: "no-store"
-          }
-        );
+        const response = await fetch(`${API_URL}?${key}`,{
+          headers:{"Accept":"application/json"},
+          cache:"no-store"
+        });
 
         const data = await response.json();
 
         if (!response.ok || !data.article) {
-          throw new Error(
-            data.error || "기사를 불러오지 못했습니다."
-          );
+          throw new Error(data.error || "기사를 불러오지 못했습니다.");
         }
 
         const article = data.article;
 
-        // 제목 및 카테고리
-        titleElement.textContent =
-          article.title || "제목 없음";
+        titleElement.textContent = article.title || "제목 없음";
+        categoryElement.textContent = article.category || "NEWS";
 
-        categoryElement.textContent =
-          article.category || "NEWS";
-
-
-        // 기사 작성일
         const articleDate =
           article.published_at ||
           article.created_at ||
@@ -660,53 +678,28 @@
         metaElement.textContent = [
           "FANTUBE ARCHIVE MEDIA",
           formatDate(articleDate)
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        ].filter(Boolean).join(" · ");
 
-
-        // SEO 정보 갱신
         updateSEO(article);
-
-
-        // 대표 이미지
         renderThumbnail(article);
-
-
-        // 본문 텍스트 및 여러 장의 사진
         renderBody(article.body);
 
-
-        // 로딩 영역 숨기고 기사 표시
         statusElement.hidden = true;
-
         contentElement.hidden = false;
 
       } catch (error) {
+        console.error("기사 불러오기 실패:",error);
 
-        console.error(
-          "기사 불러오기 실패:",
-          error
-        );
-
-        titleElement.textContent =
-          "기사를 불러오지 못했습니다.";
-
+        titleElement.textContent = "기사를 불러오지 못했습니다.";
         statusElement.textContent =
-          error.message ||
-          "잠시 후 다시 시도해 주세요.";
+          error.message || "잠시 후 다시 시도해 주세요.";
 
-        document.querySelector(
-          'meta[name="robots"]'
-        ).content = "noindex, follow";
-
+        document.querySelector('meta[name="robots"]').content = "noindex, follow";
       }
     }
 
-
     loadArticle();
-
+  })();
   </script>
-
 </body>
 </html>
