@@ -7,7 +7,12 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*",
+      "/news",
+      "/news/*",
+      "/gisa"
+    ]
   },
   "vars": {
     "R2_PUBLIC_URL": "https://pub-e9c532cb28494ea287fa99ff9e9c693d.r2.dev"
