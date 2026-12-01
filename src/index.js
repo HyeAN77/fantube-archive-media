@@ -23,8 +23,7 @@ export default {
       return renderArticle(slug, env);
     }
 
-    // 기존 기사 주소 호환: /news?slug=...
-    // 기존 주소 호환: /gisa?slug=... 또는 /gisa?id=...
+    // 기존 기사 주소 호환
     if (
       (path === "/news" || path === "/gisa") &&
       request.method === "GET"
@@ -54,11 +53,8 @@ export default {
         }
       }
 
-      // 기사 주소가 없는 경우 기존 news.html 제공
       const assetUrl = new URL("/news.html", url.origin);
-      return env.ASSETS.fetch(
-        new Request(assetUrl, request)
-      );
+      return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 
     // 자동 사이트맵 생성
@@ -97,8 +93,7 @@ export default {
               const date = new Date(article.updated_at);
 
               if (!Number.isNaN(date.getTime())) {
-                lastmod =
-                  `<lastmod>${date.toISOString()}</lastmod>`;
+                lastmod = `<lastmod>${date.toISOString()}</lastmod>`;
               }
             }
 
@@ -277,7 +272,10 @@ function safeUrl(value) {
   try {
     const parsed = new URL(raw, SITE_URL);
 
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    if (
+      parsed.protocol !== "https:" &&
+      parsed.protocol !== "http:"
+    ) {
       return "";
     }
 
@@ -546,6 +544,11 @@ async function renderArticle(slug, env) {
   }
 }
 
+
+// ----------------------------------------
+// 기사 본문 설명 및 구조화 데이터 처리
+// ----------------------------------------
+
 function makeArticleDescription(article) {
   const excerpt = String(article.excerpt || "").trim();
 
@@ -558,10 +561,19 @@ function makeArticleDescription(article) {
   let text = "";
 
   if (blocks) {
-    text = blocks
-      .filter((block) => block && block.type === "text")
-      .map((block) => String(block.text || ""))
-      .join(" ");
+    text = blocks.map((block) => {
+      if (!block || typeof block !== "object") return "";
+
+      if (block.type === "text") {
+        return String(block.text || "");
+      }
+
+      if (block.type === "html") {
+        return String(block.html || "").replace(/<[^>]*>/g, " ");
+      }
+
+      return "";
+    }).join(" ");
   } else {
     text = String(article.body || "").replace(/<[^>]*>/g, " ");
   }
@@ -573,6 +585,8 @@ function makeArticleDescription(article) {
     : `${article.title || "FANTUBE ARCHIVE MEDIA"} | FANTUBE ARCHIVE MEDIA`;
 }
 
+
+// version 1과 version 2 모두 인식
 function parseStructuredBody(body) {
   if (typeof body !== "string") return null;
 
@@ -581,7 +595,7 @@ function parseStructuredBody(body) {
 
     if (
       parsed &&
-      parsed.version === 1 &&
+      (parsed.version === 1 || parsed.version === 2) &&
       Array.isArray(parsed.blocks)
     ) {
       return parsed.blocks;
@@ -593,6 +607,11 @@ function parseStructuredBody(body) {
   return null;
 }
 
+
+// ----------------------------------------
+// 기사 본문 렌더링
+// ----------------------------------------
+
 function renderArticleBody(body) {
   const blocks = parseStructuredBody(body);
 
@@ -600,10 +619,17 @@ function renderArticleBody(body) {
     const html = blocks.map((block) => {
       if (!block || typeof block !== "object") return "";
 
+      // Admin에서 저장한 HTML 서식 블록
+      if (block.type === "html") {
+        return sanitizeStoredHTML(block.html);
+      }
+
+      // 기존 텍스트 블록
       if (block.type === "text") {
         return renderTextBlock(block.text);
       }
 
+      // 이미지 블록
       if (block.type === "image") {
         return renderInlineImage(block);
       }
@@ -614,8 +640,155 @@ function renderArticleBody(body) {
     return html || "<p>등록된 본문이 없습니다.</p>";
   }
 
+  // 기존 일반 텍스트 본문 호환
   return renderTextBlock(body) || "<p>등록된 본문이 없습니다.</p>";
 }
+
+
+// ----------------------------------------
+// 저장된 HTML 보안 필터
+// ----------------------------------------
+
+function sanitizeStoredHTML(input) {
+  let html = String(input || "");
+
+  // 위험한 요소와 내부 콘텐츠 제거
+  html = html.replace(
+    /<(script|style|iframe|object|embed|svg|math|form|input|button)[^>]*>[\s\S]*?<\/\1\s*>/gi,
+    ""
+  );
+
+  html = html.replace(
+    /<(script|style|iframe|object|embed|svg|math|form|input|button)\b[^>]*\/?>/gi,
+    ""
+  );
+
+  // HTML 주석 제거
+  html = html.replace(/<!--[\s\S]*?-->/g, "");
+
+  const allowedTags = new Set([
+    "p",
+    "br",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "u",
+    "s",
+    "strike",
+    "span",
+    "div",
+    "h2",
+    "h3",
+    "h4",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "a",
+    "sub",
+    "sup"
+  ]);
+
+  const allowedStyles = new Set([
+    "font-size",
+    "color",
+    "background-color",
+    "font-weight",
+    "font-style",
+    "text-decoration",
+    "text-align",
+    "vertical-align"
+  ]);
+
+  // 허용된 태그와 속성만 다시 구성
+  html = html.replace(
+    /<\/?([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g,
+    (original, tagName, attributes) => {
+      const tag = tagName.toLowerCase();
+
+      // 허용되지 않은 태그는 태그 자체만 제거
+      if (!allowedTags.has(tag)) return "";
+
+      // 닫는 태그
+      if (original.startsWith("</")) {
+        return `</${tag}>`;
+      }
+
+      const attrs = [];
+
+      const attrRegex =
+        /([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+
+      let match;
+
+      while ((match = attrRegex.exec(attributes))) {
+        const name = match[1].toLowerCase();
+        const value = match[2] ?? match[3] ?? match[4] ?? "";
+
+        // 허용된 CSS 스타일만 유지
+        if (name === "style") {
+          const styles = [];
+
+          for (const declaration of value.split(";")) {
+            const colon = declaration.indexOf(":");
+
+            if (colon < 0) continue;
+
+            const property = declaration
+              .slice(0, colon)
+              .trim()
+              .toLowerCase();
+
+            const styleValue = declaration
+              .slice(colon + 1)
+              .trim();
+
+            if (!allowedStyles.has(property)) continue;
+
+            if (
+              !styleValue ||
+              /url\s*\(|expression\s*\(|javascript:|[<>]/i.test(styleValue)
+            ) {
+              continue;
+            }
+
+            styles.push(`${property}:${styleValue}`);
+          }
+
+          if (styles.length) {
+            attrs.push(
+              `style="${escapeHtml(styles.join(";"))}"`
+            );
+          }
+        }
+
+        // 링크 주소는 HTTP/HTTPS만 허용
+        if (tag === "a" && name === "href") {
+          const href = safeUrl(value);
+
+          if (href) {
+            attrs.push(`href="${escapeHtml(href)}"`);
+          }
+        }
+      }
+
+      if (tag === "a") {
+        attrs.push('target="_blank"');
+        attrs.push('rel="noopener noreferrer"');
+      }
+
+      return `<${tag}${attrs.length ? " " + attrs.join(" ") : ""}>`;
+    }
+  );
+
+  return html;
+}
+
+
+// ----------------------------------------
+// 일반 텍스트 본문
+// ----------------------------------------
 
 function renderTextBlock(value) {
   const normalized = String(value || "")
@@ -631,6 +804,11 @@ function renderTextBlock(value) {
     `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`
   ).join("");
 }
+
+
+// ----------------------------------------
+// 기사 본문 이미지
+// ----------------------------------------
 
 function renderInlineImage(block) {
   const imageUrl = safeUrl(block.url);
@@ -653,6 +831,11 @@ function renderInlineImage(block) {
     </figure>
   `;
 }
+
+
+// ----------------------------------------
+// 날짜 처리
+// ----------------------------------------
 
 function toIsoDate(value) {
   if (!value) return "";
@@ -680,6 +863,11 @@ function formatDate(value) {
     timeZone: "Asia/Seoul"
   }).format(date).replace(/\. /g, ".").replace(/\.$/, "");
 }
+
+
+// ----------------------------------------
+// 기사 오류 페이지
+// ----------------------------------------
 
 function articleErrorPage(status, message) {
   const notFound = status === 404;
@@ -743,11 +931,15 @@ async function adminLogin(request, env) {
 
 function isAdmin(request, env) {
   const header = request.headers.get("Authorization") || "";
+
   const password = header.startsWith("Bearer ")
     ? header.slice(7)
     : "";
 
-  return Boolean(env.ADMIN_PASSWORD && password === env.ADMIN_PASSWORD);
+  return Boolean(
+    env.ADMIN_PASSWORD &&
+    password === env.ADMIN_PASSWORD
+  );
 }
 
 
@@ -922,7 +1114,10 @@ async function handleArticles(request, env, url) {
     const title = String(body.title).trim();
     const slug = slugify(body.slug || title);
     const excerpt = String(body.excerpt || "");
+
+    // Admin에서 전달한 본문 JSON 문자열을 그대로 저장
     const articleBody = String(body.body || "");
+
     const category = String(body.category || "NEWS");
     const thumbnail = String(body.thumbnail_url || "");
     const published = body.published ? 1 : 0;
@@ -935,11 +1130,21 @@ async function handleArticles(request, env, url) {
            published, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
-          title, slug, excerpt, articleBody, category,
-          thumbnail, published, now, now
+          title,
+          slug,
+          excerpt,
+          articleBody,
+          category,
+          thumbnail,
+          published,
+          now,
+          now
         ).run();
 
-        return json({ ok: true, id: result.meta.last_row_id }, 201);
+        return json({
+          ok: true,
+          id: result.meta.last_row_id
+        }, 201);
       }
 
       const result = await env.DB.prepare(
@@ -947,8 +1152,15 @@ async function handleArticles(request, env, url) {
          category=?, thumbnail_url=?, published=?, updated_at=?
          WHERE id=?`
       ).bind(
-        title, slug, excerpt, articleBody, category,
-        thumbnail, published, now, Number(id)
+        title,
+        slug,
+        excerpt,
+        articleBody,
+        category,
+        thumbnail,
+        published,
+        now,
+        Number(id)
       ).run();
 
       if (!result.meta.changes) {
@@ -1056,11 +1268,20 @@ async function handleVideos(request, env, url) {
            published, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
-          title, youtubeId, category, description,
-          shootDate, published, now, now
+          title,
+          youtubeId,
+          category,
+          description,
+          shootDate,
+          published,
+          now,
+          now
         ).run();
 
-        return json({ ok: true, id: result.meta.last_row_id }, 201);
+        return json({
+          ok: true,
+          id: result.meta.last_row_id
+        }, 201);
       }
 
       const result = await env.DB.prepare(
@@ -1068,8 +1289,14 @@ async function handleVideos(request, env, url) {
          description=?, shoot_date=?, published=?, updated_at=?
          WHERE id=?`
       ).bind(
-        title, youtubeId, category, description,
-        shootDate, published, now, Number(id)
+        title,
+        youtubeId,
+        category,
+        description,
+        shootDate,
+        published,
+        now,
+        Number(id)
       ).run();
 
       if (!result.meta.changes) {
