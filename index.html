@@ -177,11 +177,24 @@
     }
 
     .breaking-text{
-      white-space:nowrap;
+      flex:1;
+      min-width:0;
       overflow:hidden;
-      text-overflow:ellipsis;
       font-size:12px;
       color:#c8c8c8
+    }
+
+    .breaking-text a{
+      display:block;
+      overflow:hidden;
+      white-space:nowrap;
+      text-overflow:ellipsis;
+      opacity:1;
+      transition:opacity .35s ease
+    }
+
+    .breaking-text a.fade-out{
+      opacity:0
     }
 
     .breaking-text a:hover{color:var(--accent)}
@@ -550,7 +563,9 @@
   <div class="breaking">
     <div class="wrap breaking-inner">
       <span class="breaking-label">NEWS DESK</span>
-      <div class="breaking-text" id="breakingText">FANTUBE ARCHIVE MEDIA · K-POP & ENTERTAINMENT NEWS</div>
+      <div class="breaking-text" id="breakingText" aria-live="polite">
+        FANTUBE ARCHIVE MEDIA · K-POP & ENTERTAINMENT NEWS
+      </div>
     </div>
   </div>
 
@@ -748,9 +763,15 @@
     const $ = (s, root=document) => root.querySelector(s);
 
     const ARTICLES_PER_PAGE = 6;
+    const DESK_INTERVAL = 6000;
 
     let allArticles = [];
     let currentPage = 1;
+
+    let deskArticles = [];
+    let deskIndex = 0;
+    let deskTimer = null;
+    let deskTransitionTimer = null;
 
     const safeDate = value => {
       if (!value) return "";
@@ -923,6 +944,72 @@
       return a;
     };
 
+    // NEWS DESK: 최신 기사 3개를 6초 간격으로 순환
+    function showDeskArticle(index, animate = true) {
+      if (!deskArticles.length) return;
+
+      const ticker = $("#breakingText");
+      const article = deskArticles[index];
+
+      if (!ticker || !article) return;
+
+      const update = () => {
+        const link = document.createElement("a");
+        link.href = articleUrl(article);
+        link.textContent = article.title || "최신 뉴스";
+        link.setAttribute("aria-label", "최신 기사: " + (article.title || ""));
+        ticker.replaceChildren(link);
+      };
+
+      const currentLink = ticker.querySelector("a");
+
+      if (!animate || !currentLink) {
+        update();
+        return;
+      }
+
+      currentLink.classList.add("fade-out");
+
+      if (deskTransitionTimer) {
+        clearTimeout(deskTransitionTimer);
+      }
+
+      deskTransitionTimer = setTimeout(() => {
+        update();
+        deskTransitionTimer = null;
+      }, 350);
+    }
+
+    function startDeskTicker(articles) {
+      deskArticles = articles.slice(0, 3);
+      deskIndex = 0;
+
+      if (deskTimer) {
+        clearInterval(deskTimer);
+        deskTimer = null;
+      }
+
+      if (deskTransitionTimer) {
+        clearTimeout(deskTransitionTimer);
+        deskTransitionTimer = null;
+      }
+
+      if (!deskArticles.length) {
+        $("#breakingText").textContent =
+          "FANTUBE ARCHIVE MEDIA · K-POP & ENTERTAINMENT NEWS";
+        return;
+      }
+
+      showDeskArticle(0, false);
+
+      if (deskArticles.length <= 1) return;
+
+      deskTimer = setInterval(() => {
+        deskIndex = (deskIndex + 1) % deskArticles.length;
+        showDeskArticle(deskIndex);
+      }, DESK_INTERVAL);
+    }
+
     function renderPagination(totalPages) {
       const pagination = $("#newsPagination");
       const pageNumbers = $("#pageNumbers");
@@ -1053,6 +1140,7 @@
           $("#sideStories").replaceChildren();
           $("#newsPagination").classList.remove("visible");
 
+          startDeskTicker([]);
           return;
         }
 
@@ -1072,14 +1160,8 @@
 
         renderNewsPage();
 
-        const ticker = $("#breakingText");
-        const tickerLink = document.createElement("a");
-
-        tickerLink.href = articleUrl(articles[0]);
-        tickerLink.textContent =
-          articles[0].title || "최신 뉴스";
-
-        ticker.replaceChildren(tickerLink);
+        // 최신 기사 3개를 NEWS DESK에 전달
+        startDeskTicker(articles);
 
       } catch(err) {
         console.error("기사 불러오기 실패", err);
