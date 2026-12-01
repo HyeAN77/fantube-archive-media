@@ -13,6 +13,8 @@
     content="FANTUBE ARCHIVE MEDIA의 K-POP 및 문화·연예 뉴스"
   >
 
+  <meta name="robots" content="index, follow">
+
   <link
     rel="canonical"
     id="canonical-url"
@@ -30,8 +32,6 @@
   <meta name="twitter:title" id="twitter-title" content="FANTUBE ARCHIVE MEDIA">
   <meta name="twitter:description" id="twitter-description" content="K-POP 및 문화·연예 뉴스">
   <meta name="twitter:image" id="twitter-image" content="">
-
-  <meta name="robots" content="index, follow">
 
   <link rel="stylesheet" href="/style.css">
 
@@ -167,7 +167,7 @@
 
   <main class="article-page">
 
-    <a class="article-back" href="/#news">
+    <a class="article-back" href="/news-list.html">
       ← NEWS 목록으로
     </a>
 
@@ -189,9 +189,7 @@
 
     <article class="article-body" id="article-content" hidden>
 
-      <!-- 대표 이미지 -->
       <figure class="article-photo" id="article-photo" hidden>
-
         <img
           id="article-image"
           src=""
@@ -201,14 +199,12 @@
         <figcaption>
           <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
         </figcaption>
-
       </figure>
 
-      <!-- 본문 텍스트 및 이미지 -->
       <div id="article-text"></div>
 
       <p>
-        <a href="/#archive">
+        <a href="/#video">
           FANTUBE ARCHIVE MEDIA 영상 아카이브 둘러보기 ↗
         </a>
       </p>
@@ -222,10 +218,11 @@
     const SITE_URL = "https://fantubearchive.com";
 
     /*
-      새 주소:
+      새 기사 주소:
       /news/기사슬러그
 
       기존 주소 호환:
+      /news?slug=기사슬러그
       /gisa?slug=기사슬러그
       /gisa?id=기사ID
     */
@@ -339,14 +336,16 @@
 
 
     // 새 기사 주소 생성
-   function makeCanonical(article) {
-  const articleSlug = article.slug || slug;
-  if (articleSlug) {
-    return SITE_URL + "/news?slug=" +
-      encodeURIComponent(articleSlug);
-  }
-  return SITE_URL + "/";
-}
+    function makeCanonical(article) {
+      const articleSlug = article.slug || slug;
+
+      if (articleSlug) {
+        return SITE_URL + "/news/" +
+          encodeURIComponent(articleSlug);
+      }
+
+      return SITE_URL + "/";
+    }
 
 
     // 본문 데이터가 새 이미지 블록 형식인지 확인
@@ -421,10 +420,14 @@
 
       if (rawImageUrl) {
         try {
-          imageUrl = new URL(
-            rawImageUrl,
-            SITE_URL
-          ).href;
+          const parsedUrl = new URL(rawImageUrl, SITE_URL);
+
+          if (
+            parsedUrl.protocol === "https:" ||
+            parsedUrl.protocol === "http:"
+          ) {
+            imageUrl = parsedUrl.href;
+          }
         } catch (error) {
           imageUrl = "";
         }
