@@ -6,7 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전체 기사 | FANTUBE ARCHIVE MEDIA</title>
 <meta name="description" content="FANTUBE ARCHIVE MEDIA의 최신 K-POP, 엔터테인먼트, 공연, 문화 뉴스를 확인하세요.">
+<meta name="robots" content="index, follow">
 <link rel="canonical" href="https://fantubearchive.com/news-list.html">
+
 <style>
 :root{
   --bg:#080d18;
@@ -267,11 +269,11 @@ footer{
   </section>
 
   <nav class="categories" aria-label="기사 카테고리">
-    <a href="news-list.html" data-category="ALL">ALL NEWS</a>
-    <a href="news-list.html?category=K-POP" data-category="K-POP">K-POP</a>
-    <a href="news-list.html?category=ENTERTAINMENT" data-category="ENTERTAINMENT">ENTERTAINMENT</a>
-    <a href="news-list.html?category=PERFORMANCE" data-category="PERFORMANCE">PERFORMANCE</a>
-    <a href="news-list.html?category=CULTURE" data-category="CULTURE">CULTURE</a>
+    <a href="/news-list.html" data-category="ALL">ALL NEWS</a>
+    <a href="/news-list.html?category=K-POP" data-category="K-POP">K-POP</a>
+    <a href="/news-list.html?category=ENTERTAINMENT" data-category="ENTERTAINMENT">ENTERTAINMENT</a>
+    <a href="/news-list.html?category=PERFORMANCE" data-category="PERFORMANCE">PERFORMANCE</a>
+    <a href="/news-list.html?category=CULTURE" data-category="CULTURE">CULTURE</a>
   </nav>
 
   <section>
@@ -297,12 +299,17 @@ footer{
   "use strict";
 
   const API_URL = "/api/articles";
-  const ARTICLE_URL = "/news?slug=";
+  const ARTICLE_URL = "/news/";
   const PAGE_SIZE = 6;
 
   const params = new URLSearchParams(location.search);
   const selectedCategory = (params.get("category") || "ALL").toUpperCase();
-  let currentPage = Math.max(1, parseInt(params.get("page") || "1", 10));
+
+  let currentPage = Math.max(
+    1,
+    parseInt(params.get("page") || "1", 10) || 1
+  );
+
   let allArticles = [];
 
   const $ = id => document.getElementById(id);
@@ -317,9 +324,11 @@ footer{
 
   function normalizeCategory(category) {
     const value = String(category || "").trim().toUpperCase();
+
     if (["K-POP","ENTERTAINMENT","PERFORMANCE","CULTURE"].includes(value)) {
       return value;
     }
+
     return legacyMap[value] || "ENTERTAINMENT";
   }
 
@@ -335,23 +344,38 @@ footer{
 
   function formatDate(value) {
     if (!value) return "";
+
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return String(value);
+    }
+
     return new Intl.DateTimeFormat("ko-KR", {
       year:"numeric",
       month:"2-digit",
-      day:"2-digit"
+      day:"2-digit",
+      timeZone:"Asia/Seoul"
     }).format(date);
   }
 
+  // 새 기사 주소 생성
   function articleLink(article) {
-    return ARTICLE_URL + encodeURIComponent(article.slug || "");
+    const slug = String(article.slug || "").trim();
+
+    if (!slug) return "/news-list.html";
+
+    return ARTICLE_URL + encodeURIComponent(slug);
   }
 
   function renderCategories() {
     document.querySelectorAll("[data-category]").forEach(link => {
       const category = link.dataset.category;
-      link.classList.toggle("active", category === selectedCategory);
+
+      link.classList.toggle(
+        "active",
+        category === selectedCategory
+      );
     });
 
     const names = {
@@ -362,7 +386,8 @@ footer{
       CULTURE:"CULTURE"
     };
 
-    $("listTitle").textContent = names[selectedCategory] || "LATEST NEWS";
+    $("listTitle").textContent =
+      names[selectedCategory] || "LATEST NEWS";
   }
 
   function renderArticles() {
@@ -372,39 +397,68 @@ footer{
           normalizeCategory(article.category) === selectedCategory
         );
 
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const totalPages = Math.max(
+      1,
+      Math.ceil(filtered.length / PAGE_SIZE)
+    );
 
-    if (currentPage > totalPages) currentPage = totalPages;
+    if (currentPage > totalPages) {
+      currentPage = totalPages;
+    }
 
-    $("articleCount").textContent = `${filtered.length} ARTICLES`;
+    $("articleCount").textContent =
+      `${filtered.length} ARTICLES`;
 
     if (!filtered.length) {
       $("articleList").innerHTML =
         '<div class="state-message">등록된 기사가 없습니다.</div>';
+
       $("pagination").innerHTML = "";
       return;
     }
 
     const start = (currentPage - 1) * PAGE_SIZE;
-    const pageArticles = filtered.slice(start, start + PAGE_SIZE);
+
+    const pageArticles = filtered.slice(
+      start,
+      start + PAGE_SIZE
+    );
 
     $("articleList").innerHTML = pageArticles.map(article => {
       const title = escapeHTML(article.title);
       const excerpt = escapeHTML(article.excerpt || "");
-      const category = escapeHTML(normalizeCategory(article.category));
-      const date = escapeHTML(formatDate(article.created_at));
+      const category = escapeHTML(
+        normalizeCategory(article.category)
+      );
+      const date = escapeHTML(
+        formatDate(article.created_at)
+      );
       const link = escapeHTML(articleLink(article));
+
       const image = article.thumbnail_url
-        ? `<img class="article-image" src="${escapeHTML(article.thumbnail_url)}" alt="${title}" loading="lazy">`
+        ? `<img
+             class="article-image"
+             src="${escapeHTML(article.thumbnail_url)}"
+             alt="${title}"
+             loading="lazy"
+             decoding="async"
+           >`
         : '<div class="no-image">FANTUBE ARCHIVE</div>';
 
       return `
         <a class="article-card" href="${link}">
           ${image}
+
           <div class="article-info">
             <div class="article-category">${category}</div>
+
             <h3 class="article-title">${title}</h3>
-            ${excerpt ? `<p class="article-excerpt">${excerpt}</p>` : ""}
+
+            ${excerpt
+              ? `<p class="article-excerpt">${excerpt}</p>`
+              : ""
+            }
+
             <div class="article-date">${date}</div>
           </div>
         </a>
@@ -423,25 +477,30 @@ footer{
     }
 
     let html = `
-      <button type="button" data-page="${currentPage - 1}" ${currentPage === 1 ? "disabled" : ""}>
-        이전
-      </button>
+      <button
+        type="button"
+        data-page="${currentPage - 1}"
+        ${currentPage === 1 ? "disabled" : ""}
+      >이전</button>
     `;
 
     for (let page = 1; page <= totalPages; page++) {
       html += `
-        <button type="button"
+        <button
+          type="button"
           data-page="${page}"
-          class="${page === currentPage ? "active" : ""}">
-          ${page}
-        </button>
+          class="${page === currentPage ? "active" : ""}"
+          ${page === currentPage ? 'aria-current="page"' : ""}
+        >${page}</button>
       `;
     }
 
     html += `
-      <button type="button" data-page="${currentPage + 1}" ${currentPage === totalPages ? "disabled" : ""}>
-        다음
-      </button>
+      <button
+        type="button"
+        data-page="${currentPage + 1}"
+        ${currentPage === totalPages ? "disabled" : ""}
+      >다음</button>
     `;
 
     container.innerHTML = html;
@@ -454,48 +513,75 @@ footer{
           normalizeCategory(article.category) === selectedCategory
         );
 
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const totalPages = Math.max(
+      1,
+      Math.ceil(filtered.length / PAGE_SIZE)
+    );
+
     if (page < 1 || page > totalPages) return;
 
     currentPage = page;
 
     const nextParams = new URLSearchParams();
+
     if (selectedCategory !== "ALL") {
       nextParams.set("category", selectedCategory);
     }
+
     if (currentPage > 1) {
       nextParams.set("page", String(currentPage));
     }
 
     const query = nextParams.toString();
-    history.pushState({}, "", location.pathname + (query ? "?" + query : ""));
+
+    history.pushState(
+      {},
+      "",
+      location.pathname + (query ? "?" + query : "")
+    );
+
     renderArticles();
-    window.scrollTo({top:0, behavior:"smooth"});
+
+    window.scrollTo({
+      top:0,
+      behavior:"smooth"
+    });
   }
 
   $("pagination").addEventListener("click", event => {
     const button = event.target.closest("[data-page]");
+
     if (!button || button.disabled) return;
+
     changePage(Number(button.dataset.page));
   });
 
   window.addEventListener("popstate", () => {
     const updated = new URLSearchParams(location.search);
-    const category = (updated.get("category") || "ALL").toUpperCase();
+
+    const category = (
+      updated.get("category") || "ALL"
+    ).toUpperCase();
 
     if (category !== selectedCategory) {
       location.reload();
       return;
     }
 
-    currentPage = Math.max(1, parseInt(updated.get("page") || "1", 10));
+    currentPage = Math.max(
+      1,
+      parseInt(updated.get("page") || "1", 10) || 1
+    );
+
     renderArticles();
   });
 
   async function loadArticles() {
     try {
       const response = await fetch(API_URL, {
-        headers: { "Accept":"application/json" },
+        headers: {
+          "Accept":"application/json"
+        },
         cache:"no-store"
       });
 
@@ -504,9 +590,15 @@ footer{
       }
 
       const data = await response.json();
-      allArticles = (Array.isArray(data) ? data : data.articles || [])
+
+      allArticles = (
+        Array.isArray(data) ? data : data.articles || []
+      )
         .filter(article => article && article.title)
-        .sort((a,b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+        .sort((a,b) =>
+          new Date(b.created_at || 0) -
+          new Date(a.created_at || 0)
+        );
 
       renderCategories();
       renderArticles();
@@ -514,15 +606,19 @@ footer{
     } catch (error) {
       $("articleList").innerHTML =
         '<div class="state-message">기사를 불러오지 못했습니다.<br>잠시 후 다시 시도해 주세요.</div>';
+
       $("articleCount").textContent = "";
       $("pagination").innerHTML = "";
+
       console.error(error);
     }
   }
 
   renderCategories();
   loadArticles();
+
 })();
 </script>
+
 </body>
 </html>
