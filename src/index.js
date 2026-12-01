@@ -1,4 +1,5 @@
 
+const SITE_URL = "https://fantubearchive.com";
 const R2_PUBLIC_URL =
   "https://pub-e9c532cb28494ea287fa99ff9e9c693d.r2.dev";
 
@@ -6,6 +7,59 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // 새 기사 주소: /news/기사슬러그
+    const articleMatch = path.match(/^\/news\/([^/]+)\/?$/);
+
+    if (articleMatch && request.method === "GET") {
+      let slug;
+
+      try {
+        slug = decodeURIComponent(articleMatch[1]);
+      } catch {
+        return new Response("잘못된 기사 주소입니다.", { status: 400 });
+      }
+
+      return renderArticle(slug, env);
+    }
+
+    // 기존 기사 주소 호환: /news?slug=...
+    // 기존 주소 호환: /gisa?slug=... 또는 /gisa?id=...
+    if (
+      (path === "/news" || path === "/gisa") &&
+      request.method === "GET"
+    ) {
+      const slug = url.searchParams.get("slug");
+      const id = url.searchParams.get("id");
+
+      if (slug) {
+        return redirect(`${SITE_URL}/news/${encodeURIComponent(slug)}`);
+      }
+
+      if (id && /^\d+$/.test(id)) {
+        try {
+          const article = await env.DB.prepare(
+            `SELECT slug FROM articles
+             WHERE id = ? AND published = 1
+             LIMIT 1`
+          ).bind(Number(id)).first();
+
+          if (article?.slug) {
+            return redirect(
+              `${SITE_URL}/news/${encodeURIComponent(article.slug)}`
+            );
+          }
+        } catch (error) {
+          console.error("기존 기사 주소 조회 오류:", error);
+        }
+      }
+
+      // 기사 주소가 없는 경우 기존 news.html 제공
+      const assetUrl = new URL("/news.html", url.origin);
+      return env.ASSETS.fetch(
+        new Request(assetUrl, request)
+      );
+    }
 
     // 자동 사이트맵 생성
     if (path === "/sitemap.xml" && request.method === "GET") {
@@ -19,19 +73,11 @@ export default {
            ORDER BY created_at DESC`
         ).all();
 
-        const escapeXml = (value) =>
-          String(value ?? "")
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&apos;");
-
         const staticUrls = [
-          "https://fantubearchive.com/",
-          "https://fantubearchive.com/news-list.html",
-          "https://fantubearchive.com/about.html",
-          "https://fantubearchive.com/policy.html"
+          `${SITE_URL}/`,
+          `${SITE_URL}/news-list.html`,
+          `${SITE_URL}/about.html`,
+          `${SITE_URL}/policy.html`
         ];
 
         const urls = [
@@ -43,8 +89,7 @@ export default {
 
           ...results.map((article) => {
             const loc =
-              "https://fantubearchive.com/news?slug=" +
-              encodeURIComponent(article.slug);
+              `${SITE_URL}/news/${encodeURIComponent(article.slug)}`;
 
             let lastmod = "";
 
@@ -52,7 +97,8 @@ export default {
               const date = new Date(article.updated_at);
 
               if (!Number.isNaN(date.getTime())) {
-                lastmod = `<lastmod>${date.toISOString()}</lastmod>`;
+                lastmod =
+                  `<lastmod>${date.toISOString()}</lastmod>`;
               }
             }
 
@@ -77,7 +123,6 @@ export default {
             "Cache-Control": "public, max-age=300"
           }
         });
-
       } catch (error) {
         console.error("사이트맵 생성 오류:", error);
 
@@ -103,18 +148,9 @@ export default {
            LIMIT 50`
         ).all();
 
-        const escapeXml = (value) =>
-          String(value ?? "")
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&apos;");
-
         const items = results.map((article) => {
           const articleUrl =
-            "https://fantubearchive.com/news?slug=" +
-            encodeURIComponent(article.slug);
+            `${SITE_URL}/news/${encodeURIComponent(article.slug)}`;
 
           const date = article.created_at
             ? new Date(article.created_at)
@@ -141,7 +177,7 @@ export default {
           `<rss version="2.0">\n` +
           `<channel>\n` +
           `<title>FANTUBE ARCHIVE MEDIA</title>\n` +
-          `<link>https://fantubearchive.com/</link>\n` +
+          `<link>${SITE_URL}/</link>\n` +
           `<description>FANTUBE ARCHIVE MEDIA의 최신 K-POP 및 엔터테인먼트 기사</description>\n` +
           `<language>ko</language>\n` +
           `<lastBuildDate>${new Date().toUTCString()}</lastBuildDate>\n` +
@@ -154,7 +190,6 @@ export default {
             "Cache-Control": "public, max-age=300"
           }
         });
-
       } catch (error) {
         console.error("RSS 생성 오류:", error);
 
@@ -191,6 +226,11 @@ export default {
   }
 };
 
+
+// ----------------------------------------
+// 공통 응답 및 유틸리티
+// ----------------------------------------
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -201,6 +241,52 @@ function json(data, status = 200) {
   });
 }
 
+function redirect(location) {
+  return new Response(null, {
+    status: 301,
+    headers: {
+      Location: location,
+      "Cache-Control": "public, max-age=3600"
+    }
+  });
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeXml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function safeUrl(value) {
+  const raw = String(value || "").trim();
+
+  if (!raw) return "";
+
+  try {
+    const parsed = new URL(raw, SITE_URL);
+
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return "";
+    }
+
+    return parsed.href;
+  } catch {
+    return "";
+  }
+}
+
 async function readBody(request) {
   try {
     return await request.json();
@@ -208,6 +294,438 @@ async function readBody(request) {
     return null;
   }
 }
+
+
+// ----------------------------------------
+// 서버 렌더링 기사 페이지
+// ----------------------------------------
+
+async function renderArticle(slug, env) {
+  try {
+    const article = await env.DB.prepare(
+      `SELECT id, title, slug, excerpt, body, category,
+              thumbnail_url, created_at, updated_at
+       FROM articles
+       WHERE slug = ?
+         AND published = 1
+       LIMIT 1`
+    ).bind(slug).first();
+
+    if (!article) {
+      return articleErrorPage(404, "기사를 찾을 수 없습니다.");
+    }
+
+    const title = String(article.title || "제목 없음");
+    const description = makeArticleDescription(article);
+    const canonical =
+      `${SITE_URL}/news/${encodeURIComponent(article.slug)}`;
+
+    const thumbnail = safeUrl(article.thumbnail_url);
+    const dateValue = article.updated_at || article.created_at;
+    const datePublished = toIsoDate(article.created_at);
+    const dateModified = toIsoDate(dateValue);
+
+    const bodyHtml = renderArticleBody(article.body);
+
+    const thumbnailHtml = thumbnail
+      ? `
+        <figure class="article-photo">
+          <img
+            src="${escapeHtml(thumbnail)}"
+            alt="${escapeHtml(title)}"
+            fetchpriority="high"
+          >
+          <figcaption>
+            <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
+          </figcaption>
+        </figure>
+      `
+      : "";
+
+    const structuredData = {
+      "@context": "https://schema.org",
+      "@type": "NewsArticle",
+      "mainEntityOfPage": {
+        "@type": "WebPage",
+        "@id": canonical
+      },
+      "headline": title,
+      "description": description,
+      "datePublished": datePublished || undefined,
+      "dateModified": dateModified || datePublished || undefined,
+      "author": {
+        "@type": "Organization",
+        "name": "FANTUBE ARCHIVE MEDIA"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "FANTUBE ARCHIVE MEDIA",
+        "logo": {
+          "@type": "ImageObject",
+          "url": `${SITE_URL}/fantube-signature.png`
+        }
+      },
+      "image": thumbnail ? [thumbnail] : undefined
+    };
+
+    const jsonLd = JSON.stringify(structuredData)
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e")
+      .replace(/&/g, "\\u0026");
+
+    const html = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>${escapeHtml(title)} | FANTUBE ARCHIVE MEDIA</title>
+
+  <meta name="description" content="${escapeHtml(description)}">
+  <meta name="robots" content="index, follow">
+
+  <link rel="canonical" href="${escapeHtml(canonical)}">
+  <link rel="stylesheet" href="/style.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="FANTUBE ARCHIVE MEDIA">
+  <meta property="og:title" content="${escapeHtml(title)}">
+  <meta property="og:description" content="${escapeHtml(description)}">
+  <meta property="og:url" content="${escapeHtml(canonical)}">
+  ${thumbnail ? `<meta property="og:image" content="${escapeHtml(thumbnail)}">` : ""}
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escapeHtml(title)}">
+  <meta name="twitter:description" content="${escapeHtml(description)}">
+  ${thumbnail ? `<meta name="twitter:image" content="${escapeHtml(thumbnail)}">` : ""}
+
+  <script type="application/ld+json">${jsonLd}</script>
+
+  <style>
+    .article-page {
+      max-width: 850px;
+      margin: 0 auto;
+      padding: 100px 24px;
+    }
+
+    .article-back {
+      display: inline-block;
+      margin-bottom: 30px;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .article-back:hover {
+      opacity: 0.6;
+    }
+
+    .article-title {
+      font-size: clamp(30px, 5vw, 52px);
+      line-height: 1.3;
+      margin: 20px 0;
+      overflow-wrap: anywhere;
+    }
+
+    .article-meta {
+      margin: 20px 0 36px;
+      color: #888;
+      font-size: 13px;
+    }
+
+    .article-body {
+      font-size: 17px;
+      line-height: 2;
+      overflow-wrap: anywhere;
+    }
+
+    .article-body p {
+      margin: 0 0 24px;
+      white-space: pre-wrap;
+    }
+
+    .article-photo,
+    .article-inline-photo {
+      margin: 36px 0;
+      padding: 0;
+    }
+
+    .article-photo img,
+    .article-inline-photo img {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+
+    .article-photo figcaption,
+    .article-inline-photo figcaption {
+      margin-top: 10px;
+      color: #888;
+      font-size: 13px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+    }
+
+    .article-photo .photo-credit {
+      display: block;
+      margin-top: 4px;
+      font-size: 10px;
+      letter-spacing: 1px;
+    }
+
+    .article-body > p:last-child {
+      margin-top: 48px;
+    }
+
+    @media (max-width: 600px) {
+      .article-page {
+        padding: 65px 18px;
+      }
+
+      .article-body {
+        font-size: 16px;
+        line-height: 1.9;
+      }
+
+      .article-title {
+        font-size: clamp(27px, 7vw, 38px);
+      }
+
+      .article-inline-photo,
+      .article-photo {
+        margin: 28px 0;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="article-page">
+    <a class="article-back" href="/news-list.html">
+      ← NEWS 목록으로
+    </a>
+
+    <p class="news-category">${escapeHtml(article.category || "NEWS")}</p>
+
+    <h1 class="article-title">${escapeHtml(title)}</h1>
+
+    <p class="article-meta">
+      FANTUBE ARCHIVE MEDIA
+      ${dateValue ? ` · ${escapeHtml(formatDate(dateValue))}` : ""}
+    </p>
+
+    <article class="article-body">
+      ${thumbnailHtml}
+      <div class="article-content">
+        ${bodyHtml}
+      </div>
+
+      <p>
+        <a href="/#archive">
+          FANTUBE ARCHIVE MEDIA 영상 아카이브 둘러보기 ↗
+        </a>
+      </p>
+    </article>
+  </main>
+</body>
+</html>`;
+
+    return new Response(html, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, max-age=60",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+
+  } catch (error) {
+    console.error("기사 페이지 생성 오류:", error);
+    return articleErrorPage(500, "기사를 불러오는 중 오류가 발생했습니다.");
+  }
+}
+
+function makeArticleDescription(article) {
+  const excerpt = String(article.excerpt || "").trim();
+
+  if (excerpt) {
+    return excerpt.replace(/\s+/g, " ").slice(0, 155);
+  }
+
+  const blocks = parseStructuredBody(article.body);
+
+  let text = "";
+
+  if (blocks) {
+    text = blocks
+      .filter((block) => block && block.type === "text")
+      .map((block) => String(block.text || ""))
+      .join(" ");
+  } else {
+    text = String(article.body || "").replace(/<[^>]*>/g, " ");
+  }
+
+  text = text.replace(/\s+/g, " ").trim();
+
+  return text
+    ? text.slice(0, 155)
+    : `${article.title || "FANTUBE ARCHIVE MEDIA"} | FANTUBE ARCHIVE MEDIA`;
+}
+
+function parseStructuredBody(body) {
+  if (typeof body !== "string") return null;
+
+  try {
+    const parsed = JSON.parse(body);
+
+    if (
+      parsed &&
+      parsed.version === 1 &&
+      Array.isArray(parsed.blocks)
+    ) {
+      return parsed.blocks;
+    }
+  } catch {
+    // 기존 일반 텍스트 본문
+  }
+
+  return null;
+}
+
+function renderArticleBody(body) {
+  const blocks = parseStructuredBody(body);
+
+  if (blocks) {
+    const html = blocks.map((block) => {
+      if (!block || typeof block !== "object") return "";
+
+      if (block.type === "text") {
+        return renderTextBlock(block.text);
+      }
+
+      if (block.type === "image") {
+        return renderInlineImage(block);
+      }
+
+      return "";
+    }).join("");
+
+    return html || "<p>등록된 본문이 없습니다.</p>";
+  }
+
+  return renderTextBlock(body) || "<p>등록된 본문이 없습니다.</p>";
+}
+
+function renderTextBlock(value) {
+  const normalized = String(value || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n");
+
+  const paragraphs = normalized
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+
+  return paragraphs.map((paragraph) =>
+    `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`
+  ).join("");
+}
+
+function renderInlineImage(block) {
+  const imageUrl = safeUrl(block.url);
+
+  if (!imageUrl) return "";
+
+  const caption = String(block.caption || "").trim();
+
+  return `
+    <figure class="article-inline-photo">
+      <img
+        src="${escapeHtml(imageUrl)}"
+        alt="${escapeHtml(caption || "기사 사진")}"
+        loading="lazy"
+        decoding="async"
+      >
+      ${caption
+        ? `<figcaption>${escapeHtml(caption)}</figcaption>`
+        : ""}
+    </figure>
+  `;
+}
+
+function toIsoDate(value) {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toISOString();
+}
+
+function formatDate(value) {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return String(value);
+  }
+
+  return new Intl.DateTimeFormat("ko-KR", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Seoul"
+  }).format(date).replace(/\. /g, ".").replace(/\.$/, "");
+}
+
+function articleErrorPage(status, message) {
+  const notFound = status === 404;
+
+  const html = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${notFound ? "기사를 찾을 수 없습니다." : "페이지 오류"} | FANTUBE ARCHIVE MEDIA</title>
+  <meta name="robots" content="noindex, follow">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .article-error {
+      max-width: 850px;
+      margin: 0 auto;
+      padding: 120px 24px;
+      line-height: 1.8;
+      color: #888;
+    }
+    .article-error a {
+      color: inherit;
+    }
+  </style>
+</head>
+<body>
+  <main class="article-error">
+    <h1>${escapeHtml(message)}</h1>
+    <p><a href="/news-list.html">뉴스 목록으로 돌아가기</a></p>
+  </main>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "X-Robots-Tag": "noindex, follow"
+    }
+  });
+}
+
+
+// ----------------------------------------
+// 관리자 로그인 및 인증
+// ----------------------------------------
 
 async function adminLogin(request, env) {
   const body = await readBody(request);
@@ -232,7 +750,11 @@ function isAdmin(request, env) {
   return Boolean(env.ADMIN_PASSWORD && password === env.ADMIN_PASSWORD);
 }
 
+
+// ----------------------------------------
 // R2 이미지 업로드
+// ----------------------------------------
+
 async function handleImageUpload(request, env) {
   if (request.method !== "POST") {
     return json({ error: "지원하지 않는 요청입니다." }, 405);
@@ -317,6 +839,11 @@ async function handleImageUpload(request, env) {
     }, 500);
   }
 }
+
+
+// ----------------------------------------
+// 기사 관리 API
+// ----------------------------------------
 
 function slugify(value) {
   const slug = String(value || "")
@@ -456,6 +983,11 @@ async function handleArticles(request, env, url) {
 
   return json({ error: "지원하지 않는 요청입니다." }, 405);
 }
+
+
+// ----------------------------------------
+// 영상 관리 API
+// ----------------------------------------
 
 async function handleVideos(request, env, url) {
   const id = url.pathname.match(/^\/api\/videos\/(\d+)$/)?.[1];
