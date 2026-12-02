@@ -1,4 +1,3 @@
-
 const SITE_URL = "https://fantubearchive.com";
 const R2_PUBLIC_URL =
   "https://pub-e9c532cb28494ea287fa99ff9e9c693d.r2.dev";
@@ -205,6 +204,11 @@ export default {
     // 관리자 이미지 업로드
     if (path === "/api/admin/upload-image") {
       return handleImageUpload(request, env);
+    }
+
+    // 기사 좋아요 API
+    if (path === "/api/article-likes") {
+      return handleArticleLikes(request, env, url);
     }
 
     // 기사 API
@@ -476,6 +480,90 @@ async function renderArticle(slug, env) {
       margin-top: 48px;
     }
 
+    .article-reaction {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      margin: 58px 0 12px;
+      padding: 30px 16px;
+      border-top: 1px solid rgba(128,128,128,.2);
+      text-align: center;
+    }
+
+    .article-reaction-copy {
+      margin: 0;
+      color: #999;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .article-like-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-width: 142px;
+      min-height: 46px;
+      padding: 0 22px;
+      border: 1px solid #555;
+      border-radius: 999px;
+      background: transparent;
+      color: #eee;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .2s, border-color .2s, color .2s, transform .2s;
+    }
+
+    .article-like-button:hover {
+      border-color: #d8ff45;
+      color: #d8ff45;
+      transform: translateY(-1px);
+    }
+
+    .article-like-button[aria-pressed="true"] {
+      border-color: #d8ff45;
+      background: rgba(216,255,69,.1);
+      color: #d8ff45;
+    }
+
+    .article-like-button:disabled {
+      opacity: .6;
+      cursor: wait;
+      transform: none;
+    }
+
+    .article-like-heart {
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .article-like-count {
+      font-family: "DM Mono", monospace;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .article-like-status {
+      min-height: 18px;
+      margin: 0;
+      color: #888;
+      font-size: 11px;
+    }
+
+    @media (max-width: 600px) {
+      .article-reaction {
+        margin-top: 42px;
+        padding: 25px 12px;
+      }
+
+      .article-like-button {
+        min-height: 44px;
+      }
+    }
+
     @media (max-width: 600px) {
       .article-page {
         padding: 65px 18px;
@@ -524,8 +612,132 @@ async function renderArticle(slug, env) {
           FANTUBE ARCHIVE MEDIA 영상 아카이브 둘러보기 ↗
         </a>
       </p>
+
+      <section class="article-reaction" aria-label="기사 좋아요">
+        <p class="article-reaction-copy">이 기사가 마음에 드셨나요?</p>
+        <button
+          type="button"
+          class="article-like-button"
+          id="article-like-button"
+          aria-pressed="false"
+        >
+          <span class="article-like-heart" aria-hidden="true">♡</span>
+          <span>좋아요</span>
+          <span class="article-like-count" id="article-like-count">0</span>
+        </button>
+        <p class="article-like-status" id="article-like-status" role="status" aria-live="polite"></p>
+      </section>
     </article>
   </main>
+
+  <script>
+  (() => {
+    "use strict";
+
+    const articleId = ${Number(article.id)};
+    const button = document.getElementById("article-like-button");
+    const countElement = document.getElementById("article-like-count");
+    const statusElement = document.getElementById("article-like-status");
+    const heartElement = button.querySelector(".article-like-heart");
+    let liked = false;
+
+    function getVisitorId() {
+      const storageKey = "fantube_like_visitor_id";
+
+      try {
+        let visitorId = localStorage.getItem(storageKey);
+
+        if (!visitorId) {
+          if (crypto.randomUUID) {
+            visitorId = crypto.randomUUID();
+          } else {
+            const bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            visitorId = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+          }
+
+          localStorage.setItem(storageKey, visitorId);
+        }
+
+        return visitorId;
+      } catch {
+        return "";
+      }
+    }
+
+    const visitorId = getVisitorId();
+
+    function updateLikeUI(data) {
+      liked = Boolean(data.liked);
+      countElement.textContent = Number(data.count || 0).toLocaleString("ko-KR");
+      button.setAttribute("aria-pressed", liked ? "true" : "false");
+      heartElement.textContent = liked ? "♥" : "♡";
+    }
+
+    async function loadLikeState() {
+      if (!visitorId) {
+        statusElement.textContent = "브라우저 저장 기능을 사용할 수 없어 좋아요를 불러오지 못했습니다.";
+        button.disabled = true;
+        return;
+      }
+
+      try {
+        const params = new URLSearchParams({
+          article_id: String(articleId),
+          visitor_id: visitorId
+        });
+
+        const response = await fetch("/api/article-likes?" + params.toString(), {
+          headers: { "Accept": "application/json" },
+          cache: "no-store"
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) throw new Error(data.error || "좋아요 정보를 불러오지 못했습니다.");
+
+        updateLikeUI(data);
+      } catch (error) {
+        statusElement.textContent = "좋아요 정보를 불러오지 못했습니다. 새로고침해 주세요.";
+      }
+    }
+
+    button.addEventListener("click", async () => {
+      if (!visitorId || button.disabled) return;
+
+      button.disabled = true;
+      statusElement.textContent = "처리 중입니다.";
+
+      try {
+        const response = await fetch("/api/article-likes", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+          },
+          body: JSON.stringify({
+            article_id: articleId,
+            visitor_id: visitorId,
+            liked: !liked
+          })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) throw new Error(data.error || "좋아요 처리에 실패했습니다.");
+
+        updateLikeUI(data);
+        statusElement.textContent = liked ? "이 기사에 좋아요를 표시했어요." : "좋아요를 취소했어요.";
+      } catch (error) {
+        statusElement.textContent = "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    loadLikeState();
+  })();
+  </script>
 </body>
 </html>`;
 
@@ -640,8 +852,8 @@ function renderArticleBody(body) {
     return html || "<p>등록된 본문이 없습니다.</p>";
   }
 
-  // 기존 일반 텍스트 본문 호환
-  return renderTextBlock(body) || "<p>등록된 본문이 없습니다.</p>";
+  // 기존 일반 텍스트 본문
+  return renderTextBlock(body);
 }
 
 
@@ -1029,6 +1241,112 @@ async function handleImageUpload(request, env) {
     return json({
       error: "이미지 업로드 중 서버 오류가 발생했습니다."
     }, 500);
+  }
+}
+
+
+// ----------------------------------------
+// 기사 좋아요 API
+// ----------------------------------------
+
+async function handleArticleLikes(request, env, url) {
+  if (request.method !== "GET" && request.method !== "POST") {
+    return json({ error: "지원하지 않는 요청입니다." }, 405);
+  }
+
+  let body = null;
+
+  if (request.method === "POST") {
+    body = await readBody(request);
+
+    if (!body) {
+      return json({ error: "요청 내용을 확인할 수 없습니다." }, 400);
+    }
+  }
+
+  const articleIdValue = request.method === "GET"
+    ? url.searchParams.get("article_id")
+    : body.article_id;
+
+  const visitorId = String(
+    request.method === "GET"
+      ? url.searchParams.get("visitor_id") || ""
+      : body.visitor_id || ""
+  );
+
+  const articleId = Number(articleIdValue);
+
+  if (!Number.isSafeInteger(articleId) || articleId < 1) {
+    return json({ error: "올바른 기사 정보가 필요합니다." }, 400);
+  }
+
+  if (!/^[a-zA-Z0-9_-]{16,80}$/.test(visitorId)) {
+    return json({ error: "방문자 정보를 확인할 수 없습니다." }, 400);
+  }
+
+  if (request.method === "POST" && typeof body.liked !== "boolean") {
+    return json({ error: "좋아요 상태가 올바르지 않습니다." }, 400);
+  }
+
+  try {
+    // 별도 D1 마이그레이션 없이 최초 요청 시 테이블을 준비한다.
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS article_likes (
+        article_id INTEGER NOT NULL,
+        visitor_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (article_id, visitor_id)
+      )`
+    ).run();
+
+    const article = await env.DB.prepare(
+      `SELECT id FROM articles
+       WHERE id = ? AND published = 1
+       LIMIT 1`
+    ).bind(articleId).first();
+
+    if (!article) {
+      return json({ error: "기사를 찾을 수 없습니다." }, 404);
+    }
+
+    if (request.method === "POST") {
+      if (body.liked) {
+        await env.DB.prepare(
+          `INSERT OR IGNORE INTO article_likes
+           (article_id, visitor_id, created_at)
+           VALUES (?, ?, ?)`
+        ).bind(articleId, visitorId, new Date().toISOString()).run();
+      } else {
+        await env.DB.prepare(
+          `DELETE FROM article_likes
+           WHERE article_id = ? AND visitor_id = ?`
+        ).bind(articleId, visitorId).run();
+      }
+    }
+
+    const countRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS count
+       FROM article_likes
+       WHERE article_id = ?`
+    ).bind(articleId).first();
+
+
+    const likedRow = await env.DB.prepare(
+      `SELECT 1 AS liked
+       FROM article_likes
+       WHERE article_id = ? AND visitor_id = ?
+       LIMIT 1`
+    ).bind(articleId, visitorId).first();
+
+    return json({
+      ok: true,
+      count: Number(countRow?.count || 0),
+      liked: Boolean(likedRow)
+    });
+
+  } catch (error) {
+    console.error("기사 좋아요 처리 오류:", error);
+    return json({ error: "좋아요 처리 중 서버 오류가 발생했습니다." }, 500);
   }
 }
 
