@@ -522,38 +522,43 @@
     
 .footer-registration{
   border-top:1px solid var(--line);
-  padding:22px 0;
+  padding:18px 0;
   color:#929292;
   font-size:11px;
-  line-height:1.8;
-  display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
-  column-gap:24px;
-  row-gap:8px;
+  line-height:2;
+  word-break:keep-all;
 }
 
 .footer-registration p{
   margin:0;
-  min-width:0;
 }
 
 .footer-registration strong{
   color:#c8c8c4;
-  font-size:12px;
+  font-size:11px;
+  margin-right:12px;
   letter-spacing:.04em;
 }
 
-@media(max-width:950px){
-  .footer-registration{
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    column-gap:18px;
-  }
+.footer-registration .registration-line{
+  display:flex;
+  flex-wrap:wrap;
+  column-gap:22px;
+  row-gap:2px;
+}
+
+.footer-registration .registration-line span{
+  white-space:nowrap;
 }
 
 @media(max-width:700px){
   .footer-registration{
     font-size:10px;
-    padding:18px 0;
+    padding:14px 0;
+    line-height:1.9;
+  }
+
+  .footer-registration .registration-line{
     column-gap:12px;
   }
 }
@@ -789,15 +794,21 @@
       </div>
 
       <div class="footer-registration">
-        <p><strong>FANTUBE ARCHIVE MEDIA</strong></p>
-        <p>제호: FANTUBE ARCHIVE MEDIA</p>
-        <p>등록번호: 경기, 아55106</p>
-        <p>발행인·편집인: 구자범</p>
-        <p>발행소: 18303 경기 화성시 효행구 봉담읍 오래3길 2</p>
-        <p>전화번호: 010-6447-5262</p>
-        <p>청소년보호책임자: 구자범</p>
-        <p>등록일: 2026년 11월 24일</p>
-      </div>
+  <p><strong>FANTUBE ARCHIVE MEDIA</strong></p>
+
+  <p class="registration-line">
+    <span>제호: FANTUBE ARCHIVE MEDIA</span>
+    <span>등록번호: 경기,아55106</span>
+    <span>등록일: 2026년 11월 24일</span>
+    <span>발행인·편집인: 구자범</span>
+  </p>
+
+  <p class="registration-line">
+    <span>발행소: 18303 경기 화성시 효행구 봉담읍 오래3길2</span>
+    <span>전화번호: 010-6447-5262</span>
+    <span>청소년보호책임자: 구자범</span>
+  </p>
+</div>
 
       <div class="footer-bottom">
         <span>© <span id="year"></span> FANTUBE ARCHIVE MEDIA. ALL RIGHTS RESERVED.</span>
