@@ -329,20 +329,7 @@ async function renderArticle(slug, env) {
 
     const bodyHtml = renderArticleBody(article.body);
 
-    const thumbnailHtml = thumbnail
-      ? `
-        <figure class="article-photo">
-          <img
-            src="${escapeHtml(thumbnail)}"
-            alt="${escapeHtml(title)}"
-            fetchpriority="high"
-          >
-          <figcaption>
-            <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
-          </figcaption>
-        </figure>
-      `
-      : "";
+    
 
     const structuredData = {
       "@context": "https://schema.org",
@@ -602,7 +589,6 @@ async function renderArticle(slug, env) {
     </p>
 
     <article class="article-body">
-      ${thumbnailHtml}
       <div class="article-content">
         ${bodyHtml}
       </div>
