@@ -525,12 +525,16 @@
   padding:22px 0;
   color:#929292;
   font-size:11px;
-  line-height:1.9;
-  word-break:keep-all;
+  line-height:1.8;
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  column-gap:24px;
+  row-gap:8px;
 }
 
 .footer-registration p{
-  margin:2px 0;
+  margin:0;
+  min-width:0;
 }
 
 .footer-registration strong{
@@ -539,10 +543,18 @@
   letter-spacing:.04em;
 }
 
+@media(max-width:950px){
+  .footer-registration{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    column-gap:18px;
+  }
+}
+
 @media(max-width:700px){
   .footer-registration{
     font-size:10px;
     padding:18px 0;
+    column-gap:12px;
   }
 }
 
