@@ -519,6 +519,33 @@
       html{scroll-behavior:auto}
       *,*:before,*:after{transition:none!important}
     }
+    
+.footer-registration{
+  border-top:1px solid var(--line);
+  padding:22px 0;
+  color:#929292;
+  font-size:11px;
+  line-height:1.9;
+  word-break:keep-all;
+}
+
+.footer-registration p{
+  margin:2px 0;
+}
+
+.footer-registration strong{
+  color:#c8c8c4;
+  font-size:12px;
+  letter-spacing:.04em;
+}
+
+@media(max-width:700px){
+  .footer-registration{
+    font-size:10px;
+    padding:18px 0;
+  }
+}
+
   </style>
 </head>
 
@@ -729,6 +756,7 @@
     </section>
   </main>
 
+  
   <footer class="site-footer">
     <div class="wrap">
       <div class="footer-top">
@@ -748,12 +776,26 @@
         </div>
       </div>
 
+      <div class="footer-registration">
+        <p><strong>FANTUBE ARCHIVE MEDIA</strong></p>
+        <p>제호: FANTUBE ARCHIVE MEDIA</p>
+        <p>등록번호: 경기, 아55106</p>
+        <p>발행인·편집인: 구자범</p>
+        <p>발행소: 18303 경기 화성시 효행구 봉담읍 오래3길 2</p>
+        <p>전화번호: 010-6447-5262</p>
+        <p>청소년보호책임자: 구자범</p>
+        <p>등록일: 2026년 11월 24일</p>
+      </div>
+
       <div class="footer-bottom">
         <span>© <span id="year"></span> FANTUBE ARCHIVE MEDIA. ALL RIGHTS RESERVED.</span>
         <span>BEYOND THE ARCHIVE / INTO THE SPOTLIGHT</span>
       </div>
     </div>
   </footer>
+</body>
+</html>
+
 
   <script src="videos.js"></script>
   <script src="script.js"></script>
