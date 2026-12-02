@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -108,6 +107,34 @@
       text-underline-offset: 3px;
     }
 
+    .article-photo {
+      margin: 0 0 36px;
+      padding: 0;
+    }
+
+    .article-photo img {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+
+    .article-photo figcaption {
+      margin-top: 10px;
+      color: #888;
+      font-size: 12px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+
+    .article-photo .photo-credit {
+      display: block;
+      margin-top: 4px;
+      font-size: 10px;
+      letter-spacing: 1px;
+    }
+
     .article-status {
       padding: 60px 0;
       color: #888;
@@ -115,7 +142,8 @@
     }
 
     .article-status[hidden],
-    .article-body[hidden] {
+    .article-body[hidden],
+    .article-photo[hidden] {
       display: none;
     }
 
@@ -272,6 +300,13 @@
 
     <article class="article-body" id="article-content" hidden>
 
+      <figure class="article-photo" id="article-photo" hidden>
+        <img id="article-image" src="" alt="">
+        <figcaption>
+          <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
+        </figcaption>
+      </figure>
+
       <div id="article-text"></div>
 
       <p>
@@ -347,6 +382,8 @@
     const statusElement = document.getElementById("article-status");
     const contentElement = document.getElementById("article-content");
     const textElement = document.getElementById("article-text");
+    const photoElement = document.getElementById("article-photo");
+    const imageElement = document.getElementById("article-image");
 
     const canonicalElement = document.getElementById("canonical-url");
     const descriptionElement = document.getElementById("meta-description");
@@ -409,6 +446,10 @@
       return null;
     }
 
+    /*
+      관리자 페이지와 같은 허용 목록을 사용해
+      저장된 HTML 본문에서도 위험한 태그와 속성을 제거한다.
+    */
     function sanitizeRichHTML(input) {
       const doc = new DOMParser().parseFromString(
         String(input || ""),
@@ -569,6 +610,20 @@
       }
     }
 
+    function normalizeImageKey(value) {
+      const safe = getSafeImageUrl(value);
+      if (!safe) return "";
+      try {
+        const url = new URL(safe);
+        url.hash = "";
+        url.hostname = url.hostname.toLowerCase();
+        if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+        return url.href;
+      } catch {
+        return safe;
+      }
+    }
+
     function updateSEO(article) {
       const title = article.title || "FANTUBE ARCHIVE MEDIA";
       const description = makeDescription(article.body,title);
@@ -645,8 +700,13 @@
       return imageUrl;
     }
 
+    /*
+      본문을 그리고, 본문에 들어 있는 모든 사진의 주소 키(Set)를 돌려준다.
+      대표 이미지가 이 중 하나와 같으면 최상단 대표 사진은 숨긴다.
+    */
     function renderBody(body) {
       textElement.replaceChildren();
+      const bodyImageKeys = new Set();
 
       const structured = parseStructuredBody(body);
 
@@ -659,7 +719,8 @@
           } else if (block.type === "html" && structured.version === 2) {
             renderHTMLBlock(block.html || "");
           } else if (block.type === "image") {
-            renderInlineImage(block);
+            const renderedUrl = renderInlineImage(block);
+            if (renderedUrl) bodyImageKeys.add(normalizeImageKey(renderedUrl));
           }
         }
 
@@ -669,9 +730,10 @@
           textElement.appendChild(p);
         }
 
-        return;
+        return bodyImageKeys;
       }
 
+      // 기존 일반 텍스트 기사 호환
       renderTextBlock(body);
 
       if (!textElement.hasChildNodes()) {
@@ -679,6 +741,41 @@
         p.textContent = "등록된 본문이 없습니다.";
         textElement.appendChild(p);
       }
+      return bodyImageKeys;
+    }
+
+    function renderThumbnail(article, bodyImageKeys = new Set()) {
+      const imageUrl = getSafeImageUrl(article.thumbnail_url);
+      const thumbnailKey = normalizeImageKey(imageUrl);
+
+      // 대표 이미지가 본문 사진 중 하나와 같으면 본문 쪽만 남기고 최상단은 숨긴다.
+      if (thumbnailKey && bodyImageKeys.has(thumbnailKey)) {
+        photoElement.hidden = true;
+        imageElement.removeAttribute("src");
+        imageElement.onload = null;
+        imageElement.onerror = null;
+        return;
+      }
+
+      if (!imageUrl) {
+        photoElement.hidden = true;
+        imageElement.removeAttribute("src");
+        return;
+      }
+
+      imageElement.alt = article.title || "기사 대표 사진";
+
+      imageElement.onload = () => {
+        photoElement.hidden = false;
+      };
+
+      imageElement.onerror = () => {
+        photoElement.hidden = true;
+        imageElement.removeAttribute("src");
+      };
+
+      imageElement.src = imageUrl;
+      photoElement.hidden = false;
     }
 
     function getLikeVisitorId() {
@@ -830,7 +927,8 @@
         ].filter(Boolean).join(" · ");
 
         updateSEO(article);
-        renderBody(article.body);
+        const bodyImageKeys = renderBody(article.body);
+        renderThumbnail(article, bodyImageKeys);
         await loadLikeState(currentArticleId);
 
         statusElement.hidden = true;
