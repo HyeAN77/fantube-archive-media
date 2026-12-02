@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -245,7 +244,7 @@ footer{text-align:center;padding:24px;color:var(--muted);font-size:12px}
           <div class="field">
             <label for="articleThumbnail">대표 이미지 URL</label>
             <input id="articleThumbnail" type="url" placeholder="이미지를 업로드하거나 https:// 이미지 주소 입력">
-            <p class="meta">업로드한 이미지 주소가 자동으로 입력됩니다. 외부 이미지 주소도 직접 입력할 수 있습니다.</p>
+            <p class="meta">업로드한 이미지 주소가 자동으로 입력됩니다. 외부 이미지 주소도 직접 입력할 수 있습니다. 비워 두면 본문 첫 사진이 대표 이미지로 자동 사용됩니다.</p>
           </div>
 
           <div class="checkrow">
@@ -688,6 +687,12 @@ function getCaretMarker() {
   return $("articleBodyEditor").querySelector("." + CARET_MARKER_CLASS);
 }
 
+function clearCaretMarker() {
+  $("articleBodyEditor")
+    .querySelectorAll("." + CARET_MARKER_CLASS)
+    .forEach(marker => marker.remove());
+}
+
 function saveEditorSelection() {
   const selection = window.getSelection();
   if (!selection || !selection.rangeCount) return;
@@ -730,49 +735,53 @@ function restoreEditorSelection() {
   return false;
 }
 
-function placeCaretMarker() {
+function placeCaretMarker(explicitRange = null) {
   const editor = $("articleBodyEditor");
   const existing = getCaretMarker();
-  if (existing && existing.isConnected) return;
-
-  const selection = window.getSelection();
-  let range = null;
-
-  // 우클릭/파일 선택으로 포커스가 이동했어도 보관해 둔 Range를 우선 사용한다.
-  if (savedBodyRange && editor.contains(savedBodyRange.commonAncestorContainer)) {
-    range = savedBodyRange.cloneRange();
-  } else if (selection && selection.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer)) {
-    range = selection.getRangeAt(0).cloneRange();
+  if (existing && existing.isConnected) {
+    if (!explicitRange) return existing;
+    // 새 우클릭 위치가 들어오면 이전에 남아 있던 북마크를 새 좌표로 옮긴다.
+    clearCaretMarker();
   }
 
+  const selection = window.getSelection();
+  let range = explicitRange ? explicitRange.cloneRange() : null;
+
+  // 명시적으로 전달된 우클릭 좌표가 최우선이다. 그 다음에만 저장된 커서를 사용한다.
+  if (!range && savedBodyRange && editor.contains(savedBodyRange.commonAncestorContainer)) {
+    range = savedBodyRange.cloneRange();
+  }
+  if (!range && selection && selection.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+    range = selection.getRangeAt(0).cloneRange();
+  }
   if (!range) {
     range = document.createRange();
     range.selectNodeContents(editor);
     range.collapse(false);
   }
 
-  // 편집기 바로 아래에 커서가 놓인 경우에는 문단을 만들어 그 안에 마커를 둔다.
+  if (!editor.contains(range.startContainer)) return null;
+
+  // 편집기 직속 위치는 빈 문단을 만들어 그 안에 북마크를 둔다.
   if (range.startContainer === editor) {
     const paragraph = makeParagraph();
     const reference = editor.childNodes[range.startOffset] || null;
-    editor.insertBefore(paragraph,reference);
+    editor.insertBefore(paragraph, reference);
     range = document.createRange();
     range.selectNodeContents(paragraph);
     range.collapse(true);
   }
 
-  if (!editor.contains(range.startContainer)) return;
-
   range.deleteContents();
-
   const marker = document.createElement("span");
   marker.className = CARET_MARKER_CLASS;
-  marker.setAttribute("aria-hidden","true");
+  marker.setAttribute("aria-hidden", "true");
   marker.textContent = "\u200b";
   range.insertNode(marker);
 
   savedBodyRange = null;
   if (selection) selection.removeAllRanges();
+  return marker;
 }
 
 function makeBodyFigure(url) {
@@ -841,14 +850,18 @@ function insertFigureAtCursor(url) {
     return false;
   }
 
-  // 마커가 들어 있는 편집기 직속 블록을 찾는다.
-  let block = marker.parentElement;
-  while (block && block.parentElement !== editor) block = block.parentElement;
+  // 마커를 품고 있는 편집기 직속 블록을 찾는다.
+  // 마커가 편집기 바로 아래에 있으면 block === marker 가 된다.
+  let block = marker;
+  while (block.parentNode && block.parentNode !== editor) block = block.parentNode;
 
-  const parent = block ? block.parentNode : editor;
-  const reference = block ? block.nextSibling : null;
+  if (block === marker) {
+    // 마커가 편집기 직속: 그 자리에 그대로 사진을 넣는다.
+    editor.insertBefore(figure,marker);
+    marker.remove();
+  } else {
+    const reference = block.nextSibling;
 
-  if (block && block.parentElement === editor) {
     // 커서 앞·뒤 내용을 각각 분리한다. 중첩된 span 등 서식도 유지한다.
     const beforeRange = document.createRange();
     beforeRange.selectNodeContents(block);
@@ -870,13 +883,12 @@ function insertFigureAtCursor(url) {
     const beforeExists = hasContent(beforeContent);
     const afterExists = hasContent(afterContent);
 
-    let beforeBlock = null;
     let afterBlock = null;
 
     if (beforeExists) {
-      beforeBlock = block.cloneNode(false);
+      const beforeBlock = block.cloneNode(false);
       beforeBlock.appendChild(beforeContent);
-      parent.insertBefore(beforeBlock,block);
+      editor.insertBefore(beforeBlock,block);
     }
 
     if (afterExists) {
@@ -887,14 +899,11 @@ function insertFigureAtCursor(url) {
     block.remove();
 
     // 기존 블록이 있던 자리에 사진을 삽입한다.
-    parent.insertBefore(figure,reference);
+    editor.insertBefore(figure,reference);
 
     if (afterBlock) {
-      parent.insertBefore(afterBlock,figure.nextSibling);
+      editor.insertBefore(afterBlock,figure.nextSibling);
     }
-  } else {
-    if (marker.isConnected) marker.remove();
-    parent.insertBefore(figure,reference);
   }
 
   // 다음 사진도 바로 이어서 같은 흐름으로 삽입할 수 있도록
@@ -923,6 +932,14 @@ function insertFigureAtCursor(url) {
   return true;
 }
 
+/* 비어 있는 서식 블록인지 확인한다. (제로폭 공백만 있는 문단 등) */
+function isEmptyHTMLBlock(html) {
+  const temp = document.createElement("div");
+  temp.innerHTML = html;
+  const text = (temp.textContent || "").replace(/[\u200b\u00a0\s]/g,"");
+  return !text && !temp.querySelector("br,img,ul,ol,li,hr");
+}
+
 /* 기존 사진 블록과 서식 HTML 블록을 함께 저장한다. */
 function blockToData(node) {
   if (node.nodeType === Node.TEXT_NODE) {
@@ -944,12 +961,15 @@ function blockToData(node) {
     return {type:"image",url,caption};
   }
 
-  const html = sanitizeRichHTML(node.outerHTML);
-  return html.trim() ? {type:"html",html} : null;
+  const html = sanitizeRichHTML(node.outerHTML).replace(/\u200b/g,"");
+  if (!html.trim() || isEmptyHTMLBlock(html)) return null;
+  return {type:"html",html};
 }
 
 function serializeBody() {
   const editor = $("articleBodyEditor");
+  // 저장 전에 남아 있는 커서 마커를 모두 제거한다.
+  clearCaretMarker();
   const blocks = Array.from(editor.childNodes).map(blockToData).filter(Boolean);
   return JSON.stringify({version:2,blocks});
 }
@@ -1029,6 +1049,15 @@ $("articleBodyEditor").addEventListener("mouseup",saveEditorSelection);
 $("articleBodyEditor").addEventListener("input",saveEditorSelection);
 $("articleBodyEditor").addEventListener("focus",saveEditorSelection);
 $("articleBodyEditor").addEventListener("pointerup",saveEditorSelection);
+
+/* 일반 클릭(왼쪽 버튼)이나 타이핑을 하면 남아 있던 예전 마커를 지운다.
+   우클릭(button 2)은 contextmenu 핸들러가 새 마커를 직접 만든다. */
+$("articleBodyEditor").addEventListener("mousedown",event => {
+  if (event.button === 0) clearCaretMarker();
+});
+$("articleBodyEditor").addEventListener("keydown",() => {
+  clearCaretMarker();
+});
 
 document.addEventListener("selectionchange",() => {
   const marker = getCaretMarker();
@@ -1131,15 +1160,13 @@ $("bodyParagraphButton").addEventListener("click",() => {
 
 function openBodyImagePickerAtSavedPosition() {
   let marker = getCaretMarker();
-  if (!marker || !marker.isConnected) {
-    placeCaretMarker();
-    marker = getCaretMarker();
-  }
+  if (!marker || !marker.isConnected) marker = placeCaretMarker();
   hideBodyContextMenu();
   if (!marker || !marker.isConnected) {
-    showBodyUploadStatus("사진을 넣을 위치를 먼저 본문에서 선택해 주세요.","error");
+    showBodyUploadStatus("사진을 넣을 위치를 먼저 본문에서 선택해 주세요.", "error");
     return;
   }
+  // 파일 선택창이 열려 포커스가 이동해도 DOM 안의 마커는 유지된다.
   $("bodyImageFile").click();
 }
 
@@ -1147,50 +1174,43 @@ function hideBodyContextMenu() {
   $("bodyContextMenu").classList.add("hidden");
 }
 
-function setEditorCaretFromPoint(event) {
+function getRangeFromEditorPoint(event) {
   const editor = $("articleBodyEditor");
   let range = null;
 
-  // Chromium 계열과 Firefox 계열의 좌표 기반 caret API를 모두 지원한다.
   if (document.caretPositionFromPoint) {
-    const position = document.caretPositionFromPoint(event.clientX,event.clientY);
+    const position = document.caretPositionFromPoint(event.clientX, event.clientY);
     if (position && position.offsetNode && editor.contains(position.offsetNode)) {
       range = document.createRange();
-      range.setStart(position.offsetNode,position.offset);
+      range.setStart(position.offsetNode, position.offset);
       range.collapse(true);
     }
   }
 
   if (!range && document.caretRangeFromPoint) {
-    const candidate = document.caretRangeFromPoint(event.clientX,event.clientY);
+    const candidate = document.caretRangeFromPoint(event.clientX, event.clientY);
     if (candidate && editor.contains(candidate.startContainer)) {
       range = candidate.cloneRange();
       range.collapse(true);
     }
   }
 
-  // 이미지/사진 컨트롤처럼 contenteditable=false인 요소 위에서 우클릭한 경우,
-  // 해당 사진 블록의 위·아래 중 클릭한 쪽에 삽입 지점을 만든다.
+  // 사진 블록 등 편집 불가 요소 위를 누른 경우 해당 블록의 앞/뒤를 좌표로 결정한다.
   if (!range) {
     let target = event.target instanceof Element ? event.target : event.target.parentElement;
-    let directChild = target && target.closest("figure.body-image, p, h2, h3, h4, ul, ol, blockquote, div");
-
-    while (directChild && directChild.parentElement !== editor) {
-      directChild = directChild.parentElement;
-    }
-
-    if (directChild && directChild.parentElement === editor) {
+    let block = target && target.closest("figure.body-image, p, h2, h3, h4, ul, ol, blockquote, div");
+    while (block && block.parentElement !== editor) block = block.parentElement;
+    if (block && block.parentElement === editor) {
       range = document.createRange();
-      const rect = directChild.getBoundingClientRect();
-      const insertAfter = event.clientY >= rect.top + rect.height / 2;
-      if (insertAfter) range.setStartAfter(directChild);
-      else range.setStartBefore(directChild);
+      const rect = block.getBoundingClientRect();
+      const index = Array.prototype.indexOf.call(block.parentNode.childNodes, block);
+      range.setStart(block.parentNode, event.clientY >= rect.top + rect.height / 2 ? index + 1 : index);
       range.collapse(true);
     }
   }
 
+  // 편집기 내부의 빈 영역 클릭만 마지막 위치로 처리한다.
   if (!range) {
-    // 본문 내부의 빈 공간을 클릭한 경우에만 끝에 삽입 지점을 둔다.
     const rect = editor.getBoundingClientRect();
     if (event.clientX >= rect.left && event.clientX <= rect.right &&
         event.clientY >= rect.top && event.clientY <= rect.bottom) {
@@ -1200,37 +1220,44 @@ function setEditorCaretFromPoint(event) {
     }
   }
 
-  if (!range || !editor.contains(range.startContainer)) {
-    showBodyUploadStatus("사진을 넣을 본문 위치를 확인하지 못했습니다. 글자 사이를 우클릭해 주세요.","error");
-    return false;
-  }
+  if (!range || !editor.contains(range.startContainer)) return null;
 
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-  savedBodyRange = range.cloneRange();
-  return true;
+  const startElement = range.startContainer.nodeType === Node.ELEMENT_NODE
+    ? range.startContainer
+    : range.startContainer.parentElement;
+  const lockedFigure = startElement && startElement.closest('figure.body-image[contenteditable="false"]');
+  if (lockedFigure && editor.contains(lockedFigure)) {
+    const rect = lockedFigure.getBoundingClientRect();
+    range = document.createRange();
+    if (event.clientY >= rect.top + rect.height / 2) range.setStartAfter(lockedFigure);
+    else range.setStartBefore(lockedFigure);
+    range.collapse(true);
+  }
+  return range;
 }
 
-$("bodyImageButton").addEventListener("mousedown",event => {
+/* 상단 "본문 사진 삽입" 버튼은 항상 현재 커서 위치를 기준으로 한다.
+   이전에 남아 있던 마커는 먼저 지운다. */
+$("bodyImageButton").addEventListener("mousedown", event => {
   event.preventDefault();
+  clearCaretMarker();
   saveEditorSelection();
 });
+$("bodyImageButton").addEventListener("click", openBodyImagePickerAtSavedPosition);
 
-$("bodyImageButton").addEventListener("click",openBodyImagePickerAtSavedPosition);
-
-$("articleBodyEditor").addEventListener("contextmenu",event => {
+$("articleBodyEditor").addEventListener("contextmenu", event => {
   event.preventDefault();
-  if (!setEditorCaretFromPoint(event)) {
+  const pointRange = getRangeFromEditorPoint(event);
+  if (!pointRange) {
     hideBodyContextMenu();
+    showBodyUploadStatus("사진을 넣을 본문 위치를 확인하지 못했습니다. 글자나 문단 위를 우클릭해 주세요.", "error");
     return;
   }
 
-  // 브라우저가 우클릭 메뉴를 열면서 selection을 바꾸기 전에 위치를 DOM에 고정한다.
-  placeCaretMarker();
-  const marker = getCaretMarker();
+  // 핵심: 좌표에서 얻은 Range를 바로 DOM 마커로 고정한다. 저장된 과거 커서 위치를 재사용하지 않는다.
+  const marker = placeCaretMarker(pointRange);
   if (!marker || !marker.isConnected) {
-    showBodyUploadStatus("사진 삽입 위치를 저장하지 못했습니다. 다시 시도해 주세요.","error");
+    showBodyUploadStatus("사진 삽입 위치를 저장하지 못했습니다. 다시 시도해 주세요.", "error");
     hideBodyContextMenu();
     return;
   }
@@ -1239,20 +1266,19 @@ $("articleBodyEditor").addEventListener("contextmenu",event => {
   menu.classList.remove("hidden");
   const menuWidth = 170;
   const menuHeight = 48;
-  const left = Math.min(event.clientX,window.innerWidth - menuWidth - 8);
-  const top = Math.min(event.clientY,window.innerHeight - menuHeight - 8);
-  menu.style.left = `${Math.max(8,left)}px`;
-  menu.style.top = `${Math.max(8,top)}px`;
+  const left = Math.min(event.clientX, window.innerWidth - menuWidth - 8);
+  const top = Math.min(event.clientY, window.innerHeight - menuHeight - 8);
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
 });
 
-document.addEventListener("pointerdown",event => {
+document.addEventListener("pointerdown", event => {
   if (!event.target.closest("#bodyContextMenu")) hideBodyContextMenu();
 });
-document.addEventListener("keydown",event => {
+document.addEventListener("keydown", event => {
   if (event.key === "Escape") hideBodyContextMenu();
 });
-
-$("contextInsertImage").addEventListener("click",openBodyImagePickerAtSavedPosition);
+$("contextInsertImage").addEventListener("click", openBodyImagePickerAtSavedPosition);
 
 $("bodyImageFile").addEventListener("change",async () => {
   const files = Array.from($("bodyImageFile").files || []);
@@ -1282,12 +1308,22 @@ $("bodyImageFile").addEventListener("change",async () => {
       showBodyUploadStatus(`${completed}장의 사진을 지정한 위치에 삽입했습니다.`,"success");
     }
   } finally {
+    // 마지막 마커는 정리하되, 그 위치는 일반 커서 위치로 남겨 둔다.
+    const leftover = getCaretMarker();
+    if (leftover && leftover.isConnected) {
+      const keep = document.createRange();
+      keep.setStartBefore(leftover);
+      keep.collapse(true);
+      clearCaretMarker();
+      savedBodyRange = keep;
+    }
     $("bodyImageFile").value = "";
     button.disabled = false;
   }
 });
 
 $("bodyImageFile").addEventListener("cancel",() => {
+  clearCaretMarker();
   showBodyUploadStatus("사진 선택이 취소되었습니다.");
 });
 
@@ -1323,12 +1359,15 @@ $("articleForm").addEventListener("submit",async event => {
   event.preventDefault();
   const id = $("articleId").value;
 
+  // serializeBody()가 남은 마커를 먼저 제거하므로 가장 먼저 호출한다.
+  const body = serializeBody();
+
   const payload = {
     title:$("articleTitle").value.trim(),
     slug:$("articleSlug").value.trim(),
     category:$("articleCategory").value,
     excerpt:$("articleExcerpt").value,
-    body:serializeBody(),
+    body,
     thumbnail_url:$("articleThumbnail").value.trim() || getFirstBodyImageUrl(),
     published:$("articlePublished").checked
   };
@@ -1408,13 +1447,20 @@ $("articleList").addEventListener("click",async event => {
     $("articleCategory").value = normalizeArticleCategory(a.category);
     $("articleExcerpt").value = a.excerpt || "";
     loadBody(a.body || "");
-    $("articleThumbnail").value = a.thumbnail_url || "";
+
+    // 저장된 대표 이미지가 본문 첫 사진과 같으면 자동 지정이었던 것으로 보고
+    // 칸을 비워 둔다. 그래야 본문 첫 사진을 바꿔도 대표 이미지가 계속 따라간다.
+    const savedThumb = a.thumbnail_url || "";
+    const firstBodyImage = getFirstBodyImageUrl();
+    $("articleThumbnail").value =
+      (savedThumb && savedThumb === firstBodyImage) ? "" : savedThumb;
+
     $("articlePublished").checked = Boolean(a.published);
     $("articleImageFile").value = "";
     $("uploadStatus").textContent = "";
     $("uploadStatus").className = "upload-status";
     showBodyUploadStatus("");
-    showImagePreview(a.thumbnail_url || "");
+    showImagePreview(savedThumb);
     $("articleFormHeading").textContent = `기사 수정 · ID ${a.id}`;
     $("articleForm").scrollIntoView({behavior:"smooth",block:"start"});
   }
