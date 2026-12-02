@@ -329,6 +329,26 @@ async function renderArticle(slug, env) {
 
     const bodyHtml = renderArticleBody(article.body);
 
+// 본문 첫 이미지와 대표 이미지 비교
+const bodyFirstImage = getFirstBodyImageUrl(article.body);
+
+// 본문 첫 이미지와 대표 이미지가 다를 때만 대표 이미지를 별도로 표시
+const thumbnailHtml =
+  thumbnail && thumbnail !== bodyFirstImage
+    ? `
+      <figure class="article-photo">
+        <img
+          src="${escapeHtml(thumbnail)}"
+          alt="${escapeHtml(title)}"
+          fetchpriority="high"
+        >
+        <figcaption>
+          <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
+        </figcaption>
+      </figure>
+    `
+    : "";
+
     
 
     const structuredData = {
@@ -589,6 +609,7 @@ async function renderArticle(slug, env) {
     </p>
 
     <article class="article-body">
+    ${thumbnailHtml}
       <div class="article-content">
         ${bodyHtml}
       </div>
@@ -805,6 +826,29 @@ function parseStructuredBody(body) {
   return null;
 }
 
+// ----------------------------------------
+// 본문 첫 이미지 주소 확인
+// ----------------------------------------
+
+function getFirstBodyImageUrl(body) {
+  const blocks = parseStructuredBody(body);
+
+  if (!blocks) return "";
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+
+    if (block.type === "image") {
+      const imageUrl = safeUrl(block.url);
+
+      if (imageUrl) {
+        return imageUrl;
+      }
+    }
+  }
+
+  return "";
+}
 
 // ----------------------------------------
 // 기사 본문 렌더링
