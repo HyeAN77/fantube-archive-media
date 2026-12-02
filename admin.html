@@ -84,7 +84,10 @@ footer{text-align:center;padding:24px;color:var(--muted);font-size:12px}
 .body-upload-status{font-size:12px;color:var(--muted);margin-top:8px;white-space:pre-wrap}
 .body-upload-status.success{color:var(--green)}
 .body-upload-status.error{color:#ff899b}
-.body-caret-marker{display:inline-block;width:0;height:0;overflow:hidden;line-height:0}
+ .body-caret-marker{display:inline-block;width:0;height:0;overflow:hidden;line-height:0}
+.body-context-menu{position:fixed;z-index:99999;min-width:150px;padding:6px;background:#111a2b;border:1px solid #40516e;border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.body-context-menu button{display:block;width:100%;padding:10px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;font-size:13px}
+.body-context-menu button:hover{background:#25334b}
 
 @media(max-width:650px){
   main{margin-top:22px}
@@ -332,6 +335,10 @@ footer{text-align:center;padding:24px;color:var(--muted);font-size:12px}
     <button class="btn secondary" id="logout" type="button">로그아웃</button>
   </section>
 </main>
+
+<div id="bodyContextMenu" class="body-context-menu hidden" role="menu" aria-label="본문 편집 메뉴">
+  <button id="contextInsertImage" type="button" role="menuitem">사진 삽입</button>
+</div>
 
 <footer>FANTUBE ARCHIVE MEDIA · ADMIN</footer>
 
@@ -818,106 +825,69 @@ function insertFigureAtCursor(url) {
   const editor = $("articleBodyEditor");
   const selection = window.getSelection();
   const figure = makeBodyFigure(url);
-
   let marker = getCaretMarker();
-  let range;
 
-  if (marker && marker.isConnected) {
-    range = document.createRange();
-    range.setStartBefore(marker);
-    range.collapse(true);
-    marker.remove();
-  } else {
-    restoreEditorSelection();
-    if (selection && selection.rangeCount) {
-      range = selection.getRangeAt(0).cloneRange();
-    } else {
-      range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-    }
+  if (!marker || !marker.isConnected) {
+    placeCaretMarker();
+    marker = getCaretMarker();
   }
 
-  let block = range.startContainer.nodeType === Node.TEXT_NODE
-    ? range.startContainer.parentElement
-    : range.startContainer;
-
-  while (block && block.parentElement !== editor) {
-    block = block.parentElement;
+  if (!marker || !marker.isConnected) {
+    editor.appendChild(makeParagraph());
+    placeCaretMarker();
+    marker = getCaretMarker();
   }
+
+  if (!marker || !marker.isConnected) return;
+
+  let block = marker.parentElement;
+  while (block && block.parentElement !== editor) block = block.parentElement;
+
+  let after = makeParagraph();
+  let reference = null;
 
   if (block && block.parentElement === editor && block.tagName === "P") {
-    const afterRange = range.cloneRange();
+    const remainderRange = document.createRange();
+    remainderRange.setStartAfter(marker);
+    remainderRange.setEnd(block,block.childNodes.length);
+    const remainder = remainderRange.extractContents();
+    marker.remove();
+    if (remainder.childNodes.length) after.appendChild(remainder);
 
-    try {
-      afterRange.setEnd(block,block.childNodes.length);
-    } catch {
-      afterRange.selectNodeContents(block);
-      afterRange.setStart(range.startContainer,range.startOffset);
-    }
-
-    let remainder = null;
-    try {
-      remainder = afterRange.extractContents();
-    } catch {
-      remainder = null;
-    }
-
-    const after = makeParagraph();
-    if (remainder && remainder.childNodes.length) after.appendChild(remainder);
-
-    const reference = block.nextSibling;
-    const hasBeforeContent = block.textContent.replace(/\u200b/g,"").trim() ||
-      block.querySelector("img,br");
-
-    if (!hasBeforeContent) block.remove();
-
+    const beforeText = block.textContent.replace(/\u200b/g,"").trim();
+    const beforeHasContent = beforeText || block.querySelector("img,br");
+    reference = block.nextSibling;
+    if (!beforeHasContent) block.remove();
     editor.insertBefore(figure,reference);
-
-    if (after.textContent.replace(/\u200b/g,"").trim() || after.querySelector("*")) {
-      editor.insertBefore(after,figure.nextSibling);
-    } else {
-      editor.insertBefore(makeParagraph(),figure.nextSibling);
-    }
+  } else if (block && block.parentElement === editor) {
+    marker.remove();
+    reference = block.nextSibling;
+    editor.insertBefore(figure,reference);
   } else {
-    const paragraph = makeParagraph();
-    const reference = block && block.parentElement === editor ? block.nextSibling : null;
-
-    if (block && block.parentElement === editor && block.tagName !== "FIGURE") {
-      editor.insertBefore(figure,reference);
-    } else if (block && block.parentElement === editor && block.tagName === "FIGURE") {
-      editor.insertBefore(figure,block.nextSibling);
-    } else {
-      editor.appendChild(figure);
-    }
-
-    editor.insertBefore(paragraph,figure.nextSibling);
+    marker.remove();
+    editor.appendChild(figure);
   }
 
-  const nextParagraph = figure.nextElementSibling;
-  const targetParagraph = nextParagraph && nextParagraph.tagName === "P"
-    ? nextParagraph
-    : makeParagraph();
-
-  if (!targetParagraph.isConnected) {
-    editor.insertBefore(targetParagraph,figure.nextSibling);
+  if (after.childNodes.length) {
+    editor.insertBefore(after,figure.nextSibling);
+  } else {
+    after = makeParagraph();
+    editor.insertBefore(after,figure.nextSibling);
   }
 
   const nextMarker = document.createElement("span");
   nextMarker.className = CARET_MARKER_CLASS;
   nextMarker.setAttribute("aria-hidden","true");
   nextMarker.textContent = "\u200b";
-  targetParagraph.insertBefore(nextMarker,targetParagraph.firstChild);
+  after.insertBefore(nextMarker,after.firstChild);
 
   const nextRange = document.createRange();
-  nextRange.setStartBefore(nextMarker);
+  nextRange.setStartAfter(nextMarker);
   nextRange.collapse(true);
-
   if (selection) {
     selection.removeAllRanges();
     selection.addRange(nextRange);
   }
-
   savedBodyRange = null;
 }
 
@@ -1127,15 +1097,72 @@ $("bodyParagraphButton").addEventListener("click",() => {
   editor.focus();
 });
 
+function openBodyImagePickerAtSavedPosition() {
+  placeCaretMarker();
+  hideBodyContextMenu();
+  $("bodyImageFile").click();
+}
+
+function hideBodyContextMenu() {
+  $("bodyContextMenu").classList.add("hidden");
+}
+
+function setEditorCaretFromPoint(event) {
+  const editor = $("articleBodyEditor");
+  let range = null;
+
+  if (document.caretRangeFromPoint) {
+    range = document.caretRangeFromPoint(event.clientX,event.clientY);
+  } else if (document.caretPositionFromPoint) {
+    const position = document.caretPositionFromPoint(event.clientX,event.clientY);
+    if (position) {
+      range = document.createRange();
+      range.setStart(position.offsetNode,position.offset);
+      range.collapse(true);
+    }
+  }
+
+  if (!range || !editor.contains(range.startContainer)) {
+    saveEditorSelection();
+    return;
+  }
+
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  savedBodyRange = range.cloneRange();
+}
+
 $("bodyImageButton").addEventListener("mousedown",event => {
   event.preventDefault();
   saveEditorSelection();
 });
 
-$("bodyImageButton").addEventListener("click",() => {
+$("bodyImageButton").addEventListener("click",openBodyImagePickerAtSavedPosition);
+
+$("articleBodyEditor").addEventListener("contextmenu",event => {
+  event.preventDefault();
+  setEditorCaretFromPoint(event);
   placeCaretMarker();
-  $("bodyImageFile").click();
+
+  const menu = $("bodyContextMenu");
+  menu.classList.remove("hidden");
+  const menuWidth = 170;
+  const menuHeight = 48;
+  const left = Math.min(event.clientX,window.innerWidth - menuWidth - 8);
+  const top = Math.min(event.clientY,window.innerHeight - menuHeight - 8);
+  menu.style.left = `${Math.max(8,left)}px`;
+  menu.style.top = `${Math.max(8,top)}px`;
 });
+
+document.addEventListener("pointerdown",event => {
+  if (!event.target.closest("#bodyContextMenu")) hideBodyContextMenu();
+});
+document.addEventListener("keydown",event => {
+  if (event.key === "Escape") hideBodyContextMenu();
+});
+
+$("contextInsertImage").addEventListener("click",openBodyImagePickerAtSavedPosition);
 
 $("bodyImageFile").addEventListener("change",async () => {
   const files = Array.from($("bodyImageFile").files || []);
@@ -1143,14 +1170,12 @@ $("bodyImageFile").addEventListener("change",async () => {
 
   const button = $("bodyImageButton");
   button.disabled = true;
-
   let completed = 0;
   const errors = [];
 
   try {
     for (const file of files) {
       showBodyUploadStatus(`본문 사진 업로드 중... (${completed + 1}/${files.length}) ${file.name}`);
-
       try {
         const url = await uploadFileToR2(file);
         insertFigureAtCursor(url);
@@ -1161,12 +1186,9 @@ $("bodyImageFile").addEventListener("change",async () => {
     }
 
     if (errors.length) {
-      showBodyUploadStatus(
-        `${completed}장 업로드 완료\n실패:\n${errors.join("\n")}`,
-        completed ? "" : "error"
-      );
+      showBodyUploadStatus(`${completed}장 업로드 완료\n실패:\n${errors.join("\n")}`,completed ? "" : "error");
     } else {
-      showBodyUploadStatus(`${completed}장의 사진을 본문 커서 위치에 삽입했습니다.`,"success");
+      showBodyUploadStatus(`${completed}장의 사진을 지정한 위치에 삽입했습니다.`,"success");
     }
   } finally {
     $("bodyImageFile").value = "";
@@ -1190,6 +1212,7 @@ function resetArticle() {
   showImagePreview("");
   savedBodyRange = null;
   savedToolbarRange = null;
+  hideBodyContextMenu();
   loadBody("");
 }
 
@@ -1197,6 +1220,12 @@ function resetVideo() {
   $("videoForm").reset();
   $("videoId").value = "";
   $("videoFormHeading").textContent = "새 영상 등록";
+}
+
+function getFirstBodyImageUrl() {
+  const firstImage = $("articleBodyEditor").querySelector("figure.body-image img, img");
+  if (!firstImage) return "";
+  return firstImage.dataset.url || firstImage.getAttribute("src") || "";
 }
 
 $("articleForm").addEventListener("submit",async event => {
@@ -1209,7 +1238,7 @@ $("articleForm").addEventListener("submit",async event => {
     category:$("articleCategory").value,
     excerpt:$("articleExcerpt").value,
     body:serializeBody(),
-    thumbnail_url:$("articleThumbnail").value.trim(),
+    thumbnail_url:$("articleThumbnail").value.trim() || getFirstBodyImageUrl(),
     published:$("articlePublished").checked
   };
 
