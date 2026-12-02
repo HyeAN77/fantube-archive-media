@@ -502,6 +502,23 @@
       }
     }
 
+    /*
+      이미지 주소 비교용 정규화.
+      해시만 제거하고 쿼리 문자열은 유지한다.
+    */
+    function normalizeImageUrl(value) {
+      const safeUrl = getSafeImageUrl(value);
+      if (!safeUrl) return "";
+
+      try {
+        const url = new URL(safeUrl);
+        url.hash = "";
+        return url.href;
+      } catch {
+        return "";
+      }
+    }
+
     function updateSEO(article) {
       const title = article.title || "FANTUBE ARCHIVE MEDIA";
       const description = makeDescription(article.body,title);
@@ -551,9 +568,13 @@
       textElement.appendChild(safeFragment);
     }
 
+    /*
+      본문 이미지 삽입.
+      삽입한 이미지 URL을 반환해 첫 번째 이미지도 확인할 수 있게 한다.
+    */
     function renderInlineImage(block) {
       const imageUrl = getSafeImageUrl(block.url);
-      if (!imageUrl) return;
+      if (!imageUrl) return "";
 
       const figure = document.createElement("figure");
       figure.className = "article-inline-photo";
@@ -575,10 +596,18 @@
       }
 
       textElement.appendChild(figure);
+
+      return imageUrl;
     }
 
+    /*
+      본문을 화면에 출력하면서 첫 번째 본문 이미지 주소를 반환한다.
+      대표 이미지와 중복되는지 확인할 때 사용한다.
+    */
     function renderBody(body) {
       textElement.replaceChildren();
+
+      let firstBodyImageUrl = "";
 
       const structured = parseStructuredBody(body);
 
@@ -588,10 +617,16 @@
 
           if (block.type === "text") {
             renderTextBlock(block.text);
+
           } else if (block.type === "html" && structured.version === 2) {
             renderHTMLBlock(block.html || "");
+
           } else if (block.type === "image") {
-            renderInlineImage(block);
+            const imageUrl = renderInlineImage(block);
+
+            if (!firstBodyImageUrl && imageUrl) {
+              firstBodyImageUrl = imageUrl;
+            }
           }
         }
 
@@ -601,7 +636,7 @@
           textElement.appendChild(p);
         }
 
-        return;
+        return firstBodyImageUrl;
       }
 
       // 기존 일반 텍스트 기사 호환
@@ -612,12 +647,32 @@
         p.textContent = "등록된 본문이 없습니다.";
         textElement.appendChild(p);
       }
+
+      return "";
     }
 
-    function renderThumbnail(article) {
+    /*
+      대표 이미지 출력.
+      본문 첫 이미지와 같은 사진이면 대표 이미지 영역을 숨긴다.
+      단, OG 이미지와 Twitter 이미지는 updateSEO에서 별도로 유지한다.
+    */
+    function renderThumbnail(article, firstBodyImageUrl) {
       const imageUrl = getSafeImageUrl(article.thumbnail_url);
 
       if (!imageUrl) {
+        photoElement.hidden = true;
+        imageElement.removeAttribute("src");
+        return;
+      }
+
+      const thumbnailKey = normalizeImageUrl(imageUrl);
+      const bodyImageKey = normalizeImageUrl(firstBodyImageUrl);
+
+      const isDuplicate =
+        Boolean(bodyImageKey) &&
+        thumbnailKey === bodyImageKey;
+
+      if (isDuplicate) {
         photoElement.hidden = true;
         imageElement.removeAttribute("src");
         return;
@@ -681,8 +736,12 @@
         ].filter(Boolean).join(" · ");
 
         updateSEO(article);
-        renderThumbnail(article);
-        renderBody(article.body);
+
+        // 본문을 먼저 출력하고 첫 번째 본문 이미지 주소를 확인한다.
+        const firstBodyImageUrl = renderBody(article.body);
+
+        // 본문 첫 이미지와 대표 이미지가 같은지 확인한 뒤 대표 이미지를 출력한다.
+        renderThumbnail(article, firstBodyImageUrl);
 
         statusElement.hidden = true;
         contentElement.hidden = false;
