@@ -185,7 +185,11 @@ h1{
   gap:7px;
   margin-top:38px;
 }
+.pagination a,
 .pagination button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
   min-width:38px;
   height:38px;
   padding:0 12px;
@@ -195,6 +199,8 @@ h1{
   color:var(--muted);
   cursor:pointer;
 }
+.pagination a:hover,
+.pagination a.active,
 .pagination button:hover,
 .pagination button.active{
   background:var(--blue);
@@ -468,6 +474,19 @@ footer{
     renderPagination(totalPages);
   }
 
+  function pageHref(page) {
+    const query = new URLSearchParams();
+    if (selectedCategory !== "ALL") query.set("category", selectedCategory);
+    if (page > 1) query.set("page", String(page));
+    const text = query.toString();
+    return "/news-list" + (text ? "?" + text : "");
+  }
+
+  function pageLink(page, label, disabled, active) {
+    if (disabled) return `<button type="button" disabled>${label}</button>`;
+    return `<a href="${escapeHTML(pageHref(page))}" data-page="${page}"${active ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
+  }
+
   function renderPagination(totalPages) {
     const container = $("pagination");
 
@@ -476,32 +495,13 @@ footer{
       return;
     }
 
-    let html = `
-      <button
-        type="button"
-        data-page="${currentPage - 1}"
-        ${currentPage === 1 ? "disabled" : ""}
-      >이전</button>
-    `;
+    let html = pageLink(currentPage - 1, "이전", currentPage === 1);
 
     for (let page = 1; page <= totalPages; page++) {
-      html += `
-        <button
-          type="button"
-          data-page="${page}"
-          class="${page === currentPage ? "active" : ""}"
-          ${page === currentPage ? 'aria-current="page"' : ""}
-        >${page}</button>
-      `;
+      html += pageLink(page, page, false, page === currentPage);
     }
 
-    html += `
-      <button
-        type="button"
-        data-page="${currentPage + 1}"
-        ${currentPage === totalPages ? "disabled" : ""}
-      >다음</button>
-    `;
+    html += pageLink(currentPage + 1, "다음", currentPage === totalPages);
 
     container.innerHTML = html;
   }
@@ -551,7 +551,11 @@ footer{
   $("pagination").addEventListener("click", event => {
     const button = event.target.closest("[data-page]");
 
+    // 새 탭 열기(Ctrl/⌘ 클릭 등)는 브라우저 기본 동작 유지
     if (!button || button.disabled) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || !allArticles.length) return;
+
+    event.preventDefault();
 
     changePage(Number(button.dataset.page));
   });
@@ -604,11 +608,13 @@ footer{
       renderArticles();
 
     } catch (error) {
-      $("articleList").innerHTML =
-        '<div class="state-message">기사를 불러오지 못했습니다.<br>잠시 후 다시 시도해 주세요.</div>';
-
-      $("articleCount").textContent = "";
-      $("pagination").innerHTML = "";
+      // 서버가 이미 그려 둔 목록이 있으면 지우지 않음
+      if (!document.querySelector("#articleList .article-card")) {
+        $("articleList").innerHTML =
+          '<div class="state-message">기사를 불러오지 못했습니다.<br>잠시 후 다시 시도해 주세요.</div>';
+        $("articleCount").textContent = "";
+        $("pagination").innerHTML = "";
+      }
 
       console.error(error);
     }
