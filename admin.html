@@ -648,10 +648,19 @@ $("loginForm").addEventListener("submit",async event => {
   }
 });
 
+function getByline(body) {
+  try {
+    return JSON.parse(body)?.byline || null;
+  } catch {
+    return null;
+  }
+}
+
 function renderArticles() {
   $("articleList").innerHTML = articles.length ? articles.map(a => {
-    const authorName = String(a.author_name || "").trim();
-    const authorTitle = normalizeAuthorTitle(a.author_title);
+    const byline = getByline(a.body);
+    const authorName = String(byline?.name || "").trim();
+    const authorTitle = normalizeAuthorTitle(byline?.role);
     const authorLabel = authorName
       ? `${authorName} ${authorTitle}`
       : "판튜브 아카이브 미디어";
@@ -989,7 +998,12 @@ function serializeBody() {
   const editor = $("articleBodyEditor");
   clearCaretMarker();
   const blocks = Array.from(editor.childNodes).map(blockToData).filter(Boolean);
-  return JSON.stringify({version:2,blocks});
+  // 작성자는 본문 데이터에 함께 저장 (이름이 없으면 저장하지 않음)
+  const name = $("articleAuthorName").value.trim();
+  const byline = name
+    ? {name,role:normalizeAuthorTitle($("articleAuthorTitle").value)}
+    : undefined;
+  return JSON.stringify({version:2,blocks,byline});
 }
 
 function loadBody(body) {
@@ -1001,6 +1015,9 @@ function loadBody(body) {
   try {
     parsed = JSON.parse(body || "");
   } catch {}
+
+  $("articleAuthorName").value = parsed?.byline?.name || "";
+  $("articleAuthorTitle").value = normalizeAuthorTitle(parsed?.byline?.role);
 
   if (parsed && Array.isArray(parsed.blocks) && (parsed.version === 1 || parsed.version === 2)) {
     parsed.blocks.forEach(block => {
@@ -1379,8 +1396,6 @@ $("articleForm").addEventListener("submit",async event => {
     excerpt:$("articleExcerpt").value,
     body,
     thumbnail_url:$("articleThumbnail").value.trim() || getFirstBodyImageUrl(),
-    author_name:$("articleAuthorName").value.trim(),
-    author_title:normalizeAuthorTitle($("articleAuthorTitle").value),
     published:$("articlePublished").checked
   };
 
@@ -1458,10 +1473,6 @@ $("articleList").addEventListener("click",async event => {
     $("articleSlug").value = a.slug || "";
     $("articleCategory").value = normalizeArticleCategory(a.category);
     $("articleExcerpt").value = a.excerpt || "";
-
-    // 기존 기사 작성자 정보 불러오기
-    $("articleAuthorName").value = a.author_name || "";
-    $("articleAuthorTitle").value = normalizeAuthorTitle(a.author_title);
 
     loadBody(a.body || "");
 
