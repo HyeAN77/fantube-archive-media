@@ -593,8 +593,8 @@ async function renderArticle(slug, env) {
     const authorTitle = normalizeAuthorTitle(article.author_title);
 
     const byline = authorName
-      ? `${authorName} ${authorTitle}`
-      : "판튜브 아카이브 미디어";
+  ? `${authorName} ${authorTitle}`
+  : "FANTUBE ARCHIVE MEDIA";
 
     // JSON-LD 작성자 정보
     const structuredAuthor = authorName
