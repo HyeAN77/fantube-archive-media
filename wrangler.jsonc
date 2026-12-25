@@ -1,4 +1,3 @@
-
 {
   "$schema": "https://developers.cloudflare.com/wrangler/config-schema.json",
   "name": "fantube-archive",
@@ -11,7 +10,11 @@
       "/api/*",
       "/news",
       "/news/*",
-      "/gisa"
+      "/gisa",
+      "/news-list",
+      "/news-list.html",
+      "/sitemap.xml",
+      "/rss.xml"
     ]
   },
   "vars": {
