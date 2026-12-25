@@ -83,7 +83,7 @@ footer{text-align:center;padding:24px;color:var(--muted);font-size:12px}
 .body-upload-status{font-size:12px;color:var(--muted);margin-top:8px;white-space:pre-wrap}
 .body-upload-status.success{color:var(--green)}
 .body-upload-status.error{color:#ff899b}
- .body-caret-marker{display:inline-block;width:0;height:0;overflow:hidden;line-height:0}
+.body-caret-marker{display:inline-block;width:0;height:0;overflow:hidden;line-height:0}
 .body-context-menu{position:fixed;z-index:99999;min-width:150px;padding:6px;background:#111a2b;border:1px solid #40516e;border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 .body-context-menu button{display:block;width:100%;padding:10px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;font-size:13px}
 .body-context-menu button:hover{background:#25334b}
@@ -169,6 +169,23 @@ footer{text-align:center;padding:24px;color:var(--muted);font-size:12px}
             <div class="field">
               <label for="articleSlug">기사 주소용 슬러그 (선택)</label>
               <input id="articleSlug" placeholder="비워두면 제목으로 자동 생성">
+            </div>
+          </div>
+
+          <!-- 작성자 정보 -->
+          <div class="grid">
+            <div class="field">
+              <label for="articleAuthorName">작성자 이름 (선택)</label>
+              <input id="articleAuthorName" maxlength="80" placeholder="예: 구자범">
+              <p class="meta">비워두면 판튜브 아카이브 미디어로 표시됩니다.</p>
+            </div>
+
+            <div class="field">
+              <label for="articleAuthorTitle">작성자 직함</label>
+              <select id="articleAuthorTitle">
+                <option value="편집장">편집장</option>
+                <option value="기자" selected>기자</option>
+              </select>
             </div>
           </div>
 
@@ -350,24 +367,13 @@ const PASSWORD_KEY = "fantube_admin_password";
 const MAX_IMAGE_SIZE = 30 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg","image/png","image/webp","image/gif","image/avif"];
 const CARET_MARKER_CLASS = "body-caret-marker";
+const ALLOWED_AUTHOR_TITLES = ["편집장","기자"];
 
 let password = sessionStorage.getItem(PASSWORD_KEY) || "";
 let articles = [];
 let videos = [];
 let savedBodyRange = null;
 let savedToolbarRange = null;
-
-/* 서식 HTML 허용 목록 */
-const ALLOWED_TAGS = new Set([
-  "P","BR","STRONG","B","EM","I","U","S","STRIKE",
-  "SPAN","DIV","H2","H3","H4","UL","OL","LI",
-  "BLOCKQUOTE","A","SUB","SUP"
-]);
-
-const DROP_TAGS = new Set([
-  "SCRIPT","STYLE","IFRAME","OBJECT","EMBED","SVG",
-  "VIDEO","AUDIO","FORM","INPUT","BUTTON","META","LINK"
-]);
 
 function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -389,6 +395,12 @@ function articleCategoryLabel(category) {
   return normalizeArticleCategory(category);
 }
 
+function normalizeAuthorTitle(title) {
+  return ALLOWED_AUTHOR_TITLES.includes(String(title || "").trim())
+    ? String(title).trim()
+    : "기자";
+}
+
 function showMessage(text,error=false) {
   $("message").textContent = text;
   $("message").classList.toggle("error",error);
@@ -407,6 +419,17 @@ function showBodyUploadStatus(text,type="") {
 }
 
 /* HTML에서 허용된 태그와 안전한 스타일만 남긴다. */
+const ALLOWED_TAGS = new Set([
+  "P","BR","STRONG","B","EM","I","U","S","STRIKE",
+  "SPAN","DIV","H2","H3","H4","UL","OL","LI",
+  "BLOCKQUOTE","A","SUB","SUP"
+]);
+
+const DROP_TAGS = new Set([
+  "SCRIPT","STYLE","IFRAME","OBJECT","EMBED","SVG",
+  "VIDEO","AUDIO","FORM","INPUT","BUTTON","META","LINK"
+]);
+
 function sanitizeRichHTML(input) {
   const doc = new DOMParser().parseFromString(String(input || ""), "text/html");
 
@@ -626,17 +649,26 @@ $("loginForm").addEventListener("submit",async event => {
 });
 
 function renderArticles() {
-  $("articleList").innerHTML = articles.length ? articles.map(a => `
+  $("articleList").innerHTML = articles.length ? articles.map(a => {
+    const authorName = String(a.author_name || "").trim();
+    const authorTitle = normalizeAuthorTitle(a.author_title);
+    const authorLabel = authorName
+      ? `${authorName} ${authorTitle}`
+      : "판튜브 아카이브 미디어";
+
+    return `
     <div class="item">
       <div class="item-title">${escapeHTML(a.title)}
         <span class="status ${a.published ? "live":"draft"}">${a.published ? "공개":"임시저장"}</span>
       </div>
       <div class="meta">ID ${a.id} · ${escapeHTML(articleCategoryLabel(a.category))} · ${escapeHTML(a.created_at || "")}</div>
+      <div class="meta">작성자: ${escapeHTML(authorLabel)}</div>
       <div class="actions">
         <button class="btn secondary" data-edit-article="${a.id}">수정</button>
         <button class="btn danger" data-delete-article="${a.id}">삭제</button>
       </div>
-    </div>`).join("") : '<p class="sub">등록된 기사가 없습니다.</p>';
+    </div>`;
+  }).join("") : '<p class="sub">등록된 기사가 없습니다.</p>';
 }
 
 function renderVideos() {
@@ -740,14 +772,12 @@ function placeCaretMarker(explicitRange = null) {
   const existing = getCaretMarker();
   if (existing && existing.isConnected) {
     if (!explicitRange) return existing;
-    // 새 우클릭 위치가 들어오면 이전에 남아 있던 북마크를 새 좌표로 옮긴다.
     clearCaretMarker();
   }
 
   const selection = window.getSelection();
   let range = explicitRange ? explicitRange.cloneRange() : null;
 
-  // 명시적으로 전달된 우클릭 좌표가 최우선이다. 그 다음에만 저장된 커서를 사용한다.
   if (!range && savedBodyRange && editor.contains(savedBodyRange.commonAncestorContainer)) {
     range = savedBodyRange.cloneRange();
   }
@@ -762,7 +792,6 @@ function placeCaretMarker(explicitRange = null) {
 
   if (!editor.contains(range.startContainer)) return null;
 
-  // 편집기 직속 위치는 빈 문단을 만들어 그 안에 북마크를 둔다.
   if (range.startContainer === editor) {
     const paragraph = makeParagraph();
     const reference = editor.childNodes[range.startOffset] || null;
@@ -850,19 +879,15 @@ function insertFigureAtCursor(url) {
     return false;
   }
 
-  // 마커를 품고 있는 편집기 직속 블록을 찾는다.
-  // 마커가 편집기 바로 아래에 있으면 block === marker 가 된다.
   let block = marker;
   while (block.parentNode && block.parentNode !== editor) block = block.parentNode;
 
   if (block === marker) {
-    // 마커가 편집기 직속: 그 자리에 그대로 사진을 넣는다.
     editor.insertBefore(figure,marker);
     marker.remove();
   } else {
     const reference = block.nextSibling;
 
-    // 커서 앞·뒤 내용을 각각 분리한다. 중첩된 span 등 서식도 유지한다.
     const beforeRange = document.createRange();
     beforeRange.selectNodeContents(block);
     beforeRange.setEndBefore(marker);
@@ -897,8 +922,6 @@ function insertFigureAtCursor(url) {
     }
 
     block.remove();
-
-    // 기존 블록이 있던 자리에 사진을 삽입한다.
     editor.insertBefore(figure,reference);
 
     if (afterBlock) {
@@ -906,8 +929,6 @@ function insertFigureAtCursor(url) {
     }
   }
 
-  // 다음 사진도 바로 이어서 같은 흐름으로 삽입할 수 있도록
-  // 사진 뒤에 새 문단과 커서 마커를 만든다.
   let nextParagraph = figure.nextElementSibling;
   if (!nextParagraph || nextParagraph.tagName !== "P") {
     nextParagraph = makeParagraph();
@@ -932,7 +953,6 @@ function insertFigureAtCursor(url) {
   return true;
 }
 
-/* 비어 있는 서식 블록인지 확인한다. (제로폭 공백만 있는 문단 등) */
 function isEmptyHTMLBlock(html) {
   const temp = document.createElement("div");
   temp.innerHTML = html;
@@ -940,7 +960,6 @@ function isEmptyHTMLBlock(html) {
   return !text && !temp.querySelector("br,img,ul,ol,li,hr");
 }
 
-/* 기존 사진 블록과 서식 HTML 블록을 함께 저장한다. */
 function blockToData(node) {
   if (node.nodeType === Node.TEXT_NODE) {
     const text = node.textContent.replace(/\u00a0/g," ").replace(/\u200b/g,"");
@@ -968,13 +987,11 @@ function blockToData(node) {
 
 function serializeBody() {
   const editor = $("articleBodyEditor");
-  // 저장 전에 남아 있는 커서 마커를 모두 제거한다.
   clearCaretMarker();
   const blocks = Array.from(editor.childNodes).map(blockToData).filter(Boolean);
   return JSON.stringify({version:2,blocks});
 }
 
-/* 기존 v1, 일반 텍스트, 새 v2 본문 모두 편집기로 불러온다. */
 function loadBody(body) {
   const editor = $("articleBodyEditor");
   editor.replaceChildren();
@@ -1018,7 +1035,6 @@ function loadBody(body) {
   if (!editor.childNodes.length) editor.appendChild(makeParagraph());
 }
 
-/* 서식 버튼을 누르기 전 커서 위치를 보존한다. */
 function saveToolbarSelection() {
   const selection = window.getSelection();
   const editor = $("articleBodyEditor");
@@ -1050,8 +1066,6 @@ $("articleBodyEditor").addEventListener("input",saveEditorSelection);
 $("articleBodyEditor").addEventListener("focus",saveEditorSelection);
 $("articleBodyEditor").addEventListener("pointerup",saveEditorSelection);
 
-/* 일반 클릭(왼쪽 버튼)이나 타이핑을 하면 남아 있던 예전 마커를 지운다.
-   우클릭(button 2)은 contextmenu 핸들러가 새 마커를 직접 만든다. */
 $("articleBodyEditor").addEventListener("mousedown",event => {
   if (event.button === 0) clearCaretMarker();
 });
@@ -1086,7 +1100,6 @@ $("articleBodyEditor").addEventListener("click",event => {
   }
 });
 
-/* 서식 도구 */
 document.querySelectorAll("[data-command]").forEach(button => {
   button.addEventListener("mousedown",event => {
     event.preventDefault();
@@ -1166,7 +1179,6 @@ function openBodyImagePickerAtSavedPosition() {
     showBodyUploadStatus("사진을 넣을 위치를 먼저 본문에서 선택해 주세요.", "error");
     return;
   }
-  // 파일 선택창이 열려 포커스가 이동해도 DOM 안의 마커는 유지된다.
   $("bodyImageFile").click();
 }
 
@@ -1195,7 +1207,6 @@ function getRangeFromEditorPoint(event) {
     }
   }
 
-  // 사진 블록 등 편집 불가 요소 위를 누른 경우 해당 블록의 앞/뒤를 좌표로 결정한다.
   if (!range) {
     let target = event.target instanceof Element ? event.target : event.target.parentElement;
     let block = target && target.closest("figure.body-image, p, h2, h3, h4, ul, ol, blockquote, div");
@@ -1209,7 +1220,6 @@ function getRangeFromEditorPoint(event) {
     }
   }
 
-  // 편집기 내부의 빈 영역 클릭만 마지막 위치로 처리한다.
   if (!range) {
     const rect = editor.getBoundingClientRect();
     if (event.clientX >= rect.left && event.clientX <= rect.right &&
@@ -1236,8 +1246,6 @@ function getRangeFromEditorPoint(event) {
   return range;
 }
 
-/* 상단 "본문 사진 삽입" 버튼은 항상 현재 커서 위치를 기준으로 한다.
-   이전에 남아 있던 마커는 먼저 지운다. */
 $("bodyImageButton").addEventListener("mousedown", event => {
   event.preventDefault();
   clearCaretMarker();
@@ -1254,7 +1262,6 @@ $("articleBodyEditor").addEventListener("contextmenu", event => {
     return;
   }
 
-  // 핵심: 좌표에서 얻은 Range를 바로 DOM 마커로 고정한다. 저장된 과거 커서 위치를 재사용하지 않는다.
   const marker = placeCaretMarker(pointRange);
   if (!marker || !marker.isConnected) {
     showBodyUploadStatus("사진 삽입 위치를 저장하지 못했습니다. 다시 시도해 주세요.", "error");
@@ -1308,7 +1315,6 @@ $("bodyImageFile").addEventListener("change",async () => {
       showBodyUploadStatus(`${completed}장의 사진을 지정한 위치에 삽입했습니다.`,"success");
     }
   } finally {
-    // 마지막 마커는 정리하되, 그 위치는 일반 커서 위치로 남겨 둔다.
     const leftover = getCaretMarker();
     if (leftover && leftover.isConnected) {
       const keep = document.createRange();
@@ -1331,6 +1337,11 @@ function resetArticle() {
   $("articleForm").reset();
   $("articleId").value = "";
   $("articleFormHeading").textContent = "새 기사 작성";
+
+  // 새 기사 작성 시 기본 직함은 기자로 설정
+  $("articleAuthorName").value = "";
+  $("articleAuthorTitle").value = "기자";
+
   $("articleImageFile").value = "";
   $("bodyImageFile").value = "";
   $("uploadStatus").textContent = "";
@@ -1359,7 +1370,6 @@ $("articleForm").addEventListener("submit",async event => {
   event.preventDefault();
   const id = $("articleId").value;
 
-  // serializeBody()가 남은 마커를 먼저 제거하므로 가장 먼저 호출한다.
   const body = serializeBody();
 
   const payload = {
@@ -1369,6 +1379,8 @@ $("articleForm").addEventListener("submit",async event => {
     excerpt:$("articleExcerpt").value,
     body,
     thumbnail_url:$("articleThumbnail").value.trim() || getFirstBodyImageUrl(),
+    author_name:$("articleAuthorName").value.trim(),
+    author_title:normalizeAuthorTitle($("articleAuthorTitle").value),
     published:$("articlePublished").checked
   };
 
@@ -1446,10 +1458,13 @@ $("articleList").addEventListener("click",async event => {
     $("articleSlug").value = a.slug || "";
     $("articleCategory").value = normalizeArticleCategory(a.category);
     $("articleExcerpt").value = a.excerpt || "";
+
+    // 기존 기사 작성자 정보 불러오기
+    $("articleAuthorName").value = a.author_name || "";
+    $("articleAuthorTitle").value = normalizeAuthorTitle(a.author_title);
+
     loadBody(a.body || "");
 
-    // 저장된 대표 이미지가 본문 첫 사진과 같으면 자동 지정이었던 것으로 보고
-    // 칸을 비워 둔다. 그래야 본문 첫 사진을 바꿔도 대표 이미지가 계속 따라간다.
     const savedThumb = a.thumbnail_url || "";
     const firstBodyImage = getFirstBodyImageUrl();
     $("articleThumbnail").value =
