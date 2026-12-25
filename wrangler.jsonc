@@ -4,7 +4,10 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-22",
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "issues": {
+      "enabled": true
+    }
   },
   "assets": {
     "directory": ".",
