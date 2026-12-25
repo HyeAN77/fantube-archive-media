@@ -64,7 +64,8 @@ export default {
         }
       }
 
-      const assetUrl = new URL("/news.html", url.origin);
+      const assetUrl = new URL("/news", url.origin);
+      assetUrl.search = url.search;
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 
@@ -306,7 +307,8 @@ function safeUrl(value) {
 // ----------------------------------------
 
 async function renderNewsList(url, request, env) {
-  const assetUrl = new URL("/news-list.html", url.origin);
+  // ".html"을 붙이면 Cloudflare가 리디렉션을 돌려주므로 확장자 없이 요청
+  const assetUrl = new URL("/news-list", url.origin);
 
   try {
     const assetResponse = await env.ASSETS.fetch(new Request(assetUrl, {
@@ -383,13 +385,26 @@ async function renderNewsList(url, request, env) {
         }).join("\n")
       : '<div class="state-message">등록된 기사가 없습니다.</div>';
 
+    const pageHref = (page) => {
+      const query = new URLSearchParams();
+      if (selectedCategory !== "ALL") query.set("category", selectedCategory);
+      if (page > 1) query.set("page", String(page));
+      const text = query.toString();
+      return "/news-list" + (text ? "?" + text : "");
+    };
+
+    // 검색엔진이 2페이지 이후를 따라갈 수 있도록 버튼 대신 링크로 출력
+    const pageLink = (page, label, disabled, active) => disabled
+      ? `<button type="button" disabled>${label}</button>`
+      : `<a href="${escapeHtml(pageHref(page))}" data-page="${page}"${active ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
+
     let pagination = "";
     if (totalPages > 1) {
-      pagination += `<button type="button" data-page="${currentPage - 1}" ${currentPage === 1 ? "disabled" : ""}>이전</button>`;
+      pagination += pageLink(currentPage - 1, "이전", currentPage === 1);
       for (let page = 1; page <= totalPages; page++) {
-        pagination += `<button type="button" data-page="${page}" class="${page === currentPage ? "active" : ""}" ${page === currentPage ? 'aria-current="page"' : ""}>${page}</button>`;
+        pagination += pageLink(page, page, false, page === currentPage);
       }
-      pagination += `<button type="button" data-page="${currentPage + 1}" ${currentPage === totalPages ? "disabled" : ""}>다음</button>`;
+      pagination += pageLink(currentPage + 1, "다음", currentPage === totalPages);
     }
 
     const titleMap = {
@@ -401,27 +416,25 @@ async function renderNewsList(url, request, env) {
     };
     const activeTitle = titleMap[selectedCategory] || "LATEST NEWS";
 
-    html = html.replace(
+    // 치환값을 함수로 넘겨야 제목 속 "$" 문자가 HTML을 깨뜨리지 않음
+    const put = (pattern, value) => {
+      html = html.replace(pattern, () => value);
+    };
+
+    put(
       /<link rel="canonical" href="[^"]*">/,
-      '<link rel="canonical" href="https://fantubearchive.com/news-list">'
+      `<link rel="canonical" href="${escapeHtml(SITE_URL + pageHref(currentPage))}">`
     );
-    html = html.replace(
-      '<h2 id="listTitle">LATEST NEWS</h2>',
-      `<h2 id="listTitle">${activeTitle}</h2>`
-    );
-    html = html.replace(
-      '<span id="articleCount"></span>',
-      `<span id="articleCount">${filtered.length} ARTICLES</span>`
-    );
-    html = html.replace(
+    put('<h2 id="listTitle">LATEST NEWS</h2>', `<h2 id="listTitle">${activeTitle}</h2>`);
+    put('<span id="articleCount"></span>', `<span id="articleCount">${filtered.length} ARTICLES</span>`);
+    put(
       /<div id="articleList" class="article-list">[\s\S]*?<\/div>\s*<\/div>/,
       `<div id="articleList" class="article-list">${cards}</div>`
     );
-    html = html.replace(
+    put(
       '<nav id="pagination" class="pagination" aria-label="기사 페이지 이동"></nav>',
       `<nav id="pagination" class="pagination" aria-label="기사 페이지 이동">${pagination}</nav>`
     );
-
 
     const headers = new Headers(assetResponse.headers);
     headers.set("Content-Type", "text/html; charset=utf-8");
