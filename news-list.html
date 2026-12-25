@@ -7,7 +7,7 @@
 <title>전체 기사 | FANTUBE ARCHIVE MEDIA</title>
 <meta name="description" content="FANTUBE ARCHIVE MEDIA의 최신 K-POP, 엔터테인먼트, 공연, 문화 뉴스를 확인하세요.">
 <meta name="robots" content="index, follow">
-<link rel="canonical" href="https://fantubearchive.com/news-list.html">
+<link rel="canonical" href="https://fantubearchive.com/news-list">
 
 <style>
 :root{
@@ -269,11 +269,11 @@ footer{
   </section>
 
   <nav class="categories" aria-label="기사 카테고리">
-    <a href="/news-list.html" data-category="ALL">ALL NEWS</a>
-    <a href="/news-list.html?category=K-POP" data-category="K-POP">K-POP</a>
-    <a href="/news-list.html?category=ENTERTAINMENT" data-category="ENTERTAINMENT">ENTERTAINMENT</a>
-    <a href="/news-list.html?category=PERFORMANCE" data-category="PERFORMANCE">PERFORMANCE</a>
-    <a href="/news-list.html?category=CULTURE" data-category="CULTURE">CULTURE</a>
+    <a href="/news-list" data-category="ALL">ALL NEWS</a>
+    <a href="/news-list?category=K-POP" data-category="K-POP">K-POP</a>
+    <a href="/news-list?category=ENTERTAINMENT" data-category="ENTERTAINMENT">ENTERTAINMENT</a>
+    <a href="/news-list?category=PERFORMANCE" data-category="PERFORMANCE">PERFORMANCE</a>
+    <a href="/news-list?category=CULTURE" data-category="CULTURE">CULTURE</a>
   </nav>
 
   <section>
@@ -363,7 +363,7 @@ footer{
   function articleLink(article) {
     const slug = String(article.slug || "").trim();
 
-    if (!slug) return "/news-list.html";
+    if (!slug) return "/news-list";
 
     return ARTICLE_URL + encodeURIComponent(slug);
   }
