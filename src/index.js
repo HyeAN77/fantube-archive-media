@@ -7,6 +7,18 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // 뉴스 목록의 대표 주소를 /news-list 로 통일
+    if (path === "/news-list.html" && request.method === "GET") {
+      const target = new URL("/news-list", url.origin);
+      target.search = url.search;
+      return redirect(target.toString());
+    }
+
+    // 뉴스 목록 서버 렌더링: 검색엔진이 기사 제목과 링크를 HTML에서 바로 읽을 수 있도록 처리
+    if (path === "/news-list" && request.method === "GET") {
+      return renderNewsList(url, request, env);
+    }
+
     // 새 기사 주소: /news/기사슬러그
     const articleMatch = path.match(/^\/news\/([^/]+)\/?$/);
 
@@ -70,7 +82,7 @@ export default {
 
         const staticUrls = [
           `${SITE_URL}/`,
-          `${SITE_URL}/news-list.html`,
+          `${SITE_URL}/news-list`,
           `${SITE_URL}/about.html`,
           `${SITE_URL}/policy.html`
         ];
@@ -286,6 +298,146 @@ function safeUrl(value) {
     return parsed.href;
   } catch {
     return "";
+  }
+}
+
+// ----------------------------------------
+// 서버 렌더링 뉴스 목록 페이지
+// ----------------------------------------
+
+async function renderNewsList(url, request, env) {
+  const assetUrl = new URL("/news-list.html", url.origin);
+
+  try {
+    const assetResponse = await env.ASSETS.fetch(new Request(assetUrl, {
+      method: "GET",
+      headers: request.headers
+    }));
+
+    if (!assetResponse.ok) return assetResponse;
+
+    let html = await assetResponse.text();
+
+    const { results } = await env.DB.prepare(
+      `SELECT title, slug, excerpt, category, thumbnail_url, created_at
+       FROM articles
+       WHERE published = 1
+         AND slug IS NOT NULL
+         AND slug != ''
+       ORDER BY created_at DESC`
+    ).all();
+
+    const legacyMap = {
+      ARTIST: "K-POP",
+      EVENT: "PERFORMANCE",
+      NEWS: "ENTERTAINMENT",
+      INTERVIEW: "ENTERTAINMENT",
+      FANTUBE: "CULTURE"
+    };
+    const validCategories = ["K-POP", "ENTERTAINMENT", "PERFORMANCE", "CULTURE"];
+    const normalizeCategory = (category) => {
+      const value = String(category || "").trim().toUpperCase();
+      if (validCategories.includes(value)) return value;
+      return legacyMap[value] || "ENTERTAINMENT";
+    };
+
+    const requestedCategory = String(url.searchParams.get("category") || "ALL").toUpperCase();
+    const selectedCategory = requestedCategory === "ALL" || validCategories.includes(requestedCategory)
+      ? requestedCategory
+      : "ALL";
+    const pageSize = 6;
+    const filtered = selectedCategory === "ALL"
+      ? results
+      : results.filter(article => normalizeCategory(article.category) === selectedCategory);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const requestedPage = Number.parseInt(url.searchParams.get("page") || "1", 10);
+    const currentPage = Math.min(totalPages, Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1));
+    const start = (currentPage - 1) * pageSize;
+    const pageArticles = filtered.slice(start, start + pageSize);
+
+    const formatDate = (value) => {
+      if (!value) return "";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return String(value);
+      return new Intl.DateTimeFormat("ko-KR", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: "Asia/Seoul"
+      }).format(date);
+    };
+
+    const cards = pageArticles.length
+      ? pageArticles.map(article => {
+          const title = escapeHtml(article.title);
+          const excerpt = escapeHtml(article.excerpt || "");
+          const category = escapeHtml(normalizeCategory(article.category));
+          const date = escapeHtml(formatDate(article.created_at));
+          const href = `/news/${encodeURIComponent(article.slug)}`;
+          const imageUrl = safeUrl(article.thumbnail_url);
+          const image = imageUrl
+            ? `<img class="article-image" src="${escapeHtml(imageUrl)}" alt="${title}" loading="lazy" decoding="async">`
+            : '<div class="no-image">FANTUBE ARCHIVE</div>';
+
+          return `<a class="article-card" href="${escapeHtml(href)}">${image}<div class="article-info"><div class="article-category">${category}</div><h3 class="article-title">${title}</h3>${excerpt ? `<p class="article-excerpt">${excerpt}</p>` : ""}<div class="article-date">${date}</div></div></a>`;
+        }).join("\n")
+      : '<div class="state-message">등록된 기사가 없습니다.</div>';
+
+    let pagination = "";
+    if (totalPages > 1) {
+      pagination += `<button type="button" data-page="${currentPage - 1}" ${currentPage === 1 ? "disabled" : ""}>이전</button>`;
+      for (let page = 1; page <= totalPages; page++) {
+        pagination += `<button type="button" data-page="${page}" class="${page === currentPage ? "active" : ""}" ${page === currentPage ? 'aria-current="page"' : ""}>${page}</button>`;
+      }
+      pagination += `<button type="button" data-page="${currentPage + 1}" ${currentPage === totalPages ? "disabled" : ""}>다음</button>`;
+    }
+
+    const titleMap = {
+      ALL: "LATEST NEWS",
+      "K-POP": "K-POP",
+      ENTERTAINMENT: "ENTERTAINMENT",
+      PERFORMANCE: "PERFORMANCE",
+      CULTURE: "CULTURE"
+    };
+    const activeTitle = titleMap[selectedCategory] || "LATEST NEWS";
+
+    html = html.replace(
+      /<link rel="canonical" href="[^"]*">/,
+      '<link rel="canonical" href="https://fantubearchive.com/news-list">'
+    );
+    html = html.replace(
+      '<h2 id="listTitle">LATEST NEWS</h2>',
+      `<h2 id="listTitle">${activeTitle}</h2>`
+    );
+    html = html.replace(
+      '<span id="articleCount"></span>',
+      `<span id="articleCount">${filtered.length} ARTICLES</span>`
+    );
+    html = html.replace(
+      /<div id="articleList" class="article-list">[\s\S]*?<\/div>\s*<\/div>/,
+      `<div id="articleList" class="article-list">${cards}</div>`
+    );
+    html = html.replace(
+      '<nav id="pagination" class="pagination" aria-label="기사 페이지 이동"></nav>',
+      `<nav id="pagination" class="pagination" aria-label="기사 페이지 이동">${pagination}</nav>`
+    );
+
+
+    const headers = new Headers(assetResponse.headers);
+    headers.set("Content-Type", "text/html; charset=utf-8");
+    headers.set("Cache-Control", "public, max-age=60, s-maxage=60");
+    return new Response(html, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers
+    });
+  } catch (error) {
+    console.error("뉴스 목록 서버 렌더링 오류:", error);
+    const fallback = await env.ASSETS.fetch(new Request(assetUrl, {
+      method: "GET",
+      headers: request.headers
+    }));
+    return fallback;
   }
 }
 
@@ -595,7 +747,7 @@ const thumbnailHtml =
 
 <body>
   <main class="article-page">
-    <a class="article-back" href="/news-list.html">
+    <a class="article-back" href="/news-list">
       ← NEWS 목록으로
     </a>
 
@@ -1138,7 +1290,7 @@ function articleErrorPage(status, message) {
 <body>
   <main class="article-error">
     <h1>${escapeHtml(message)}</h1>
-    <p><a href="/news-list.html">뉴스 목록으로 돌아가기</a></p>
+    <p><a href="/news-list">뉴스 목록으로 돌아가기</a></p>
   </main>
 </body>
 </html>`;
