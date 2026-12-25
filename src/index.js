@@ -7,9 +7,9 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // 메인 홈페이지 서버 렌더링
+    // 홈 화면 서버 렌더링: 최신 기사 제목과 링크를 HTML에 미리 채움
     if (path === "/" && request.method === "GET") {
-      return renderHomePage(url, request, env);
+      return renderHome(request, env);
     }
 
     // 뉴스 목록의 대표 주소를 /news-list 로 통일
@@ -19,7 +19,7 @@ export default {
       return redirect(target.toString());
     }
 
-    // 뉴스 목록 서버 렌더링
+    // 뉴스 목록 서버 렌더링: 검색엔진이 기사 제목과 링크를 HTML에서 바로 읽을 수 있도록 처리
     if (path === "/news-list" && request.method === "GET") {
       return renderNewsList(url, request, env);
     }
@@ -69,7 +69,8 @@ export default {
         }
       }
 
-      const assetUrl = new URL("/news.html", url.origin);
+      const assetUrl = new URL("/news", url.origin);
+      assetUrl.search = url.search;
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 
@@ -306,302 +307,13 @@ function safeUrl(value) {
   }
 }
 
-
-// 지정한 ID를 가진 요소의 내부 HTML만 안전하게 교체한다.
-function replaceDivContents(source, elementId, replacement) {
-  const escapedId = String(elementId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const openPattern = new RegExp(
-    `<div\\b(?=[^>]*\\bid=["']${escapedId}["'])[^>]*>`,
-    "i"
-  );
-
-  const opening = openPattern.exec(source);
-
-  if (!opening) {
-    console.warn(`HTML 컨테이너를 찾지 못했습니다: #${elementId}`);
-    return source;
-  }
-
-  const contentStart = opening.index + opening[0].length;
-  const tokenPattern = /<\/?div\b[^>]*>/gi;
-
-  tokenPattern.lastIndex = contentStart;
-
-  let depth = 1;
-  let token;
-
-  while ((token = tokenPattern.exec(source))) {
-    if (/^<\//.test(token[0])) {
-      depth -= 1;
-    } else if (!/\/\s*>$/.test(token[0])) {
-      depth += 1;
-    }
-
-    if (depth === 0) {
-      return (
-        source.slice(0, contentStart) +
-        replacement +
-        source.slice(token.index)
-      );
-    }
-  }
-
-  console.error(`HTML 컨테이너의 닫는 태그를 찾지 못했습니다: #${elementId}`);
-  return source;
-}
-
-
-// ----------------------------------------
-// 메인 홈페이지 서버 렌더링
-// ----------------------------------------
-
-async function renderHomePage(url, request, env) {
-  const assetUrl = new URL("/", url.origin);
-  let assetResponse;
-
-  try {
-    assetResponse = await env.ASSETS.fetch(new Request(assetUrl, {
-      method: "GET",
-      headers: request.headers
-    }));
-
-    if (!assetResponse.ok) return assetResponse;
-  } catch (error) {
-    console.error("메인 홈페이지 정적 파일 조회 오류:", error);
-    return new Response("홈페이지를 불러오지 못했습니다.", { status: 503 });
-  }
-
-  try {
-    let html = await assetResponse.text();
-
-    // 공개된 최신 기사 조회
-    const articleResult = await env.DB.prepare(
-      `SELECT id, title, slug, excerpt, category, thumbnail_url,
-              created_at, updated_at
-       FROM articles
-       WHERE published = 1
-         AND slug IS NOT NULL
-         AND slug != ''
-       ORDER BY created_at DESC
-       LIMIT 30`
-    ).all();
-
-    const articles = articleResult.results || [];
-    const latest = articles.slice(0, 3);
-    const lead = latest[0] || null;
-    const sides = latest.slice(1, 3);
-    const pageArticles = articles.slice(0, 6);
-
-    const formatHomeDate = (value) => {
-      if (!value) return "";
-
-      const date = new Date(value);
-
-      if (Number.isNaN(date.getTime())) return "";
-
-      return new Intl.DateTimeFormat("ko-KR", {
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        timeZone: "Asia/Seoul"
-      }).format(date);
-    };
-
-    const articleHref = (article) =>
-      `/news/${encodeURIComponent(String(article.slug || ""))}`;
-
-    // 대표 기사
-    if (lead) {
-      const leadTitle = escapeHtml(lead.title || "제목 없음");
-      const leadExcerpt = escapeHtml(lead.excerpt || "");
-      const leadCategory = escapeHtml(lead.category || "TOP STORY");
-      const leadDate = formatHomeDate(lead.created_at || lead.updated_at);
-      const leadImage = safeUrl(lead.thumbnail_url);
-
-      const leadStyle = leadImage
-        ? ` style="--lead-image:url(&quot;${escapeHtml(leadImage)}&quot;)"`
-        : "";
-
-      html = html.replace(
-        /<article class="lead-card" id="leadCard">[\s\S]*?<\/article>/,
-        `<article class="lead-card" id="leadCard"${leadStyle}>
-          <div class="lead-content">
-            <span class="category">${leadCategory}</span>
-            <h1 class="lead-title"><a href="${escapeHtml(articleHref(lead))}">${leadTitle}</a></h1>
-            <p class="lead-excerpt">${leadExcerpt}</p>
-            <div class="meta">FANTUBE ARCHIVE MEDIA${leadDate ? ` · ${escapeHtml(leadDate)}` : ""}</div>
-          </div>
-        </article>`
-      );
-    } else {
-      html = html.replace(
-        /<article class="lead-card" id="leadCard">[\s\S]*?<\/article>/,
-        '<article class="lead-card" id="leadCard"><div class="lead-content"><span class="category">FANTUBE NEWS</span><h1 class="lead-title">새로운 소식을 준비하고 있습니다.</h1><p class="lead-excerpt">등록된 최신 기사가 없습니다.</p></div></article>'
-      );
-    }
-
-    // 메인 우측 최신 기사 2건
-    const sideHtml = sides.map((article) => {
-      const date = formatHomeDate(article.created_at || article.updated_at);
-      const image = safeUrl(article.thumbnail_url);
-
-      return `<a class="side-story" href="${escapeHtml(articleHref(article))}">
-        <div class="story-thumb">${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(article.title || "")}" loading="lazy" decoding="async">` : ""}</div>
-        <div class="side-story-copy">
-          <span class="category">${escapeHtml(article.category || "LATEST NEWS")}</span>
-          <h3>${escapeHtml(article.title || "제목 없음")}</h3>
-          <p>${escapeHtml(date || "FANTUBE ARCHIVE MEDIA")}</p>
-        </div>
-      </a>`;
-    }).join("\n");
-
-    html = replaceDivContents(
-      html,
-      "sideStories",
-      sideHtml || '<p class="news-empty">등록된 최신 기사가 없습니다.</p>'
-    );
-
-    // 검색엔진이 읽을 수 있는 초기 HTML 뉴스 카드 6건
-    const newsCards = pageArticles.length
-      ? pageArticles.map((article) => {
-          const href = articleHref(article);
-          const title = escapeHtml(article.title || "제목 없음");
-          const excerpt = escapeHtml(article.excerpt || "");
-          const category = escapeHtml(article.category || "NEWS");
-          const date = formatHomeDate(article.created_at || article.updated_at);
-          const image = safeUrl(article.thumbnail_url);
-
-          const imageHtml = image
-            ? `<img src="${escapeHtml(image)}" alt="${title}" loading="lazy" decoding="async">`
-            : `<div style="width:100%;height:100%;display:grid;place-items:center;color:#777;font:11px 'DM Mono',monospace">FANTUBE ARCHIVE</div>`;
-
-          return `<article class="news-card">
-            <a class="news-art" href="${escapeHtml(href)}" aria-label="${title}">${imageHtml}</a>
-            <div class="category">${category}</div>
-            <h3><a href="${escapeHtml(href)}">${title}</a></h3>
-            ${excerpt ? `<p class="excerpt">${excerpt}</p>` : ""}
-            <div class="meta">FANTUBE ARCHIVE MEDIA${date ? ` · ${escapeHtml(date)}` : ""}</div>
-          </article>`;
-        }).join("\n")
-      : '<p class="news-empty">현재 공개된 기사가 없습니다.</p>';
-
-    html = replaceDivContents(html, "newsGrid", newsCards);
-
-    // NEWS DESK 티커
-    html = html.replace(
-      /<div class="breaking-text" id="breakingText"[^>]*>[\s\S]*?<\/div>/,
-      lead
-        ? `<div class="breaking-text" id="breakingText"><a href="${escapeHtml(articleHref(lead))}">${escapeHtml(lead.title || "최신 뉴스")}</a></div>`
-        : '<div class="breaking-text" id="breakingText">판튜브 뉴스 최신 소식을 전해드립니다.</div>'
-    );
-
-    // 영상 초기 HTML 서버 렌더링
-    let videos = [];
-
-    try {
-      const videoResult = await env.DB.prepare(
-        `SELECT id, title, youtube_id, category, description, shoot_date, created_at
-         FROM videos
-         WHERE published = 1
-         ORDER BY created_at DESC
-         LIMIT 12`
-      ).all();
-
-      videos = videoResult.results || [];
-    } catch (videoError) {
-      console.error("메인 홈페이지 영상 서버 렌더링 오류:", videoError);
-    }
-
-    const videoCards = videos.map((video) => {
-      const youtubeId = String(video.youtube_id || "").trim();
-
-      if (!/^[a-zA-Z0-9_-]{11}$/.test(youtubeId)) return "";
-
-      const categoryRaw = String(video.category || "OTHER").trim().toUpperCase();
-      const category = categoryRaw === "FAN_EVENT" ? "FAN EVENT" : categoryRaw;
-
-      const categoryFilter = ["STAGE", "FAN EVENT", "FESTIVAL", "OTHER"].includes(category)
-        ? category
-        : "OTHER";
-
-      const videoUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
-      const thumbUrl = `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`;
-      const date = formatHomeDate(video.shoot_date || video.created_at);
-
-      return `<a class="video-card" href="${videoUrl}" target="_blank" rel="noopener noreferrer" data-category="${escapeHtml(categoryFilter)}">
-        <img src="${thumbUrl}" alt="${escapeHtml(video.title || "영상 아카이브")}" loading="lazy" decoding="async">
-        <div class="video-info">
-          <h3>${escapeHtml(video.title || "제목 없음")}</h3>
-          <p>${escapeHtml(categoryFilter)}${date ? ` · ${escapeHtml(date)}` : ""}</p>
-        </div>
-      </a>`;
-    }).filter(Boolean).join("\n");
-
-    html = replaceDivContents(
-      html,
-      "videoGrid",
-      videoCards || '<p class="news-empty">등록된 영상이 없습니다.</p>'
-    );
-
-    // 홈페이지 ItemList 구조화 데이터
-    if (articles.length) {
-      const itemList = {
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "판튜브 뉴스 - 최신 K-POP 및 엔터테인먼트 뉴스",
-        "url": `${SITE_URL}/`,
-        "mainEntity": {
-          "@type": "ItemList",
-          "itemListElement": articles.slice(0, 10).map((article, index) => ({
-            "@type": "ListItem",
-            "position": index + 1,
-            "url": `${SITE_URL}${articleHref(article)}`,
-            "name": String(article.title || "제목 없음")
-          }))
-        }
-      };
-
-      const jsonLd = JSON.stringify(itemList)
-        .replace(/</g, "\\u003c")
-        .replace(/>/g, "\\u003e")
-        .replace(/&/g, "\\u0026");
-
-      html = html.replace(
-        "</head>",
-        `<script type="application/ld+json">${jsonLd}</script>\n</head>`
-      );
-    }
-
-    const headers = new Headers(assetResponse.headers);
-    headers.set("Content-Type", "text/html; charset=utf-8");
-    headers.set("Cache-Control", "public, max-age=0, s-maxage=30");
-    headers.set("X-Content-Type-Options", "nosniff");
-
-    return new Response(html, {
-      status: assetResponse.status,
-      statusText: assetResponse.statusText,
-      headers
-    });
-  } catch (error) {
-    console.error("메인 홈페이지 서버 렌더링 오류:", error);
-
-    const fallbackHeaders = new Headers(assetResponse.headers);
-    fallbackHeaders.set("X-Fantube-SSR", "failed");
-    fallbackHeaders.set("Cache-Control", "no-store");
-
-    return new Response(assetResponse.body, {
-      status: assetResponse.status,
-      statusText: assetResponse.statusText,
-      headers: fallbackHeaders
-    });
-  }
-}
 // ----------------------------------------
 // 서버 렌더링 뉴스 목록 페이지
 // ----------------------------------------
 
 async function renderNewsList(url, request, env) {
-  const assetUrl = new URL("/news-list.html", url.origin);
+  // ".html"을 붙이면 Cloudflare가 리디렉션을 돌려주므로 확장자 없이 요청
+  const assetUrl = new URL("/news-list", url.origin);
 
   try {
     const assetResponse = await env.ASSETS.fetch(new Request(assetUrl, {
@@ -629,65 +341,31 @@ async function renderNewsList(url, request, env) {
       INTERVIEW: "ENTERTAINMENT",
       FANTUBE: "CULTURE"
     };
-
-    const validCategories = [
-      "K-POP",
-      "ENTERTAINMENT",
-      "PERFORMANCE",
-      "CULTURE"
-    ];
-
+    const validCategories = ["K-POP", "ENTERTAINMENT", "PERFORMANCE", "CULTURE"];
     const normalizeCategory = (category) => {
       const value = String(category || "").trim().toUpperCase();
-
       if (validCategories.includes(value)) return value;
-
       return legacyMap[value] || "ENTERTAINMENT";
     };
 
-    const requestedCategory = String(
-      url.searchParams.get("category") || "ALL"
-    ).toUpperCase();
-
-    const selectedCategory =
-      requestedCategory === "ALL" ||
-      validCategories.includes(requestedCategory)
-        ? requestedCategory
-        : "ALL";
-
+    const requestedCategory = String(url.searchParams.get("category") || "ALL").toUpperCase();
+    const selectedCategory = requestedCategory === "ALL" || validCategories.includes(requestedCategory)
+      ? requestedCategory
+      : "ALL";
     const pageSize = 6;
-
     const filtered = selectedCategory === "ALL"
       ? results
-      : results.filter(
-          article => normalizeCategory(article.category) === selectedCategory
-        );
-
-    const totalPages = Math.max(
-      1,
-      Math.ceil(filtered.length / pageSize)
-    );
-
-    const requestedPage = Number.parseInt(
-      url.searchParams.get("page") || "1",
-      10
-    );
-
-    const currentPage = Math.min(
-      totalPages,
-      Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1)
-    );
-
+      : results.filter(article => normalizeCategory(article.category) === selectedCategory);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const requestedPage = Number.parseInt(url.searchParams.get("page") || "1", 10);
+    const currentPage = Math.min(totalPages, Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1));
     const start = (currentPage - 1) * pageSize;
     const pageArticles = filtered.slice(start, start + pageSize);
 
     const formatDate = (value) => {
       if (!value) return "";
-
       const date = new Date(value);
-
       if (Number.isNaN(date.getTime())) return String(value);
-
       return new Intl.DateTimeFormat("ko-KR", {
         year: "numeric",
         month: "2-digit",
@@ -700,39 +378,38 @@ async function renderNewsList(url, request, env) {
       ? pageArticles.map(article => {
           const title = escapeHtml(article.title);
           const excerpt = escapeHtml(article.excerpt || "");
-          const category = escapeHtml(
-            normalizeCategory(article.category)
-          );
+          const category = escapeHtml(normalizeCategory(article.category));
           const date = escapeHtml(formatDate(article.created_at));
           const href = `/news/${encodeURIComponent(article.slug)}`;
           const imageUrl = safeUrl(article.thumbnail_url);
-
           const image = imageUrl
             ? `<img class="article-image" src="${escapeHtml(imageUrl)}" alt="${title}" loading="lazy" decoding="async">`
             : '<div class="no-image">FANTUBE ARCHIVE</div>';
 
-          return `<a class="article-card" href="${escapeHtml(href)}">
-            ${image}
-            <div class="article-info">
-              <div class="article-category">${category}</div>
-              <h3 class="article-title">${title}</h3>
-              ${excerpt ? `<p class="article-excerpt">${excerpt}</p>` : ""}
-              <div class="article-date">${date}</div>
-            </div>
-          </a>`;
+          return `<a class="article-card" href="${escapeHtml(href)}">${image}<div class="article-info"><div class="article-category">${category}</div><h3 class="article-title">${title}</h3>${excerpt ? `<p class="article-excerpt">${excerpt}</p>` : ""}<div class="article-date">${date}</div></div></a>`;
         }).join("\n")
       : '<div class="state-message">등록된 기사가 없습니다.</div>';
 
+    const pageHref = (page) => {
+      const query = new URLSearchParams();
+      if (selectedCategory !== "ALL") query.set("category", selectedCategory);
+      if (page > 1) query.set("page", String(page));
+      const text = query.toString();
+      return "/news-list" + (text ? "?" + text : "");
+    };
+
+    // 검색엔진이 2페이지 이후를 따라갈 수 있도록 버튼 대신 링크로 출력
+    const pageLink = (page, label, disabled, active) => disabled
+      ? `<button type="button" disabled>${label}</button>`
+      : `<a href="${escapeHtml(pageHref(page))}" data-page="${page}"${active ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
+
     let pagination = "";
-
     if (totalPages > 1) {
-      pagination += `<button type="button" data-page="${currentPage - 1}" ${currentPage === 1 ? "disabled" : ""}>이전</button>`;
-
+      pagination += pageLink(currentPage - 1, "이전", currentPage === 1);
       for (let page = 1; page <= totalPages; page++) {
-        pagination += `<button type="button" data-page="${page}" class="${page === currentPage ? "active" : ""}" ${page === currentPage ? 'aria-current="page"' : ""}>${page}</button>`;
+        pagination += pageLink(page, page, false, page === currentPage);
       }
-
-      pagination += `<button type="button" data-page="${currentPage + 1}" ${currentPage === totalPages ? "disabled" : ""}>다음</button>`;
+      pagination += pageLink(currentPage + 1, "다음", currentPage === totalPages);
     }
 
     const titleMap = {
@@ -742,27 +419,24 @@ async function renderNewsList(url, request, env) {
       PERFORMANCE: "PERFORMANCE",
       CULTURE: "CULTURE"
     };
-
     const activeTitle = titleMap[selectedCategory] || "LATEST NEWS";
 
-    html = html.replace(
+    // 치환값을 함수로 넘겨야 제목 속 "$" 문자가 HTML을 깨뜨리지 않음
+    const put = (pattern, value) => {
+      html = html.replace(pattern, () => value);
+    };
+
+    put(
       /<link rel="canonical" href="[^"]*">/,
-      '<link rel="canonical" href="https://fantubearchive.com/news-list">'
+      `<link rel="canonical" href="${escapeHtml(SITE_URL + pageHref(currentPage))}">`
     );
-
-    html = html.replace(
-      '<h2 id="listTitle">LATEST NEWS</h2>',
-      `<h2 id="listTitle">${activeTitle}</h2>`
+    put('<h2 id="listTitle">LATEST NEWS</h2>', `<h2 id="listTitle">${activeTitle}</h2>`);
+    put('<span id="articleCount"></span>', `<span id="articleCount">${filtered.length} ARTICLES</span>`);
+    put(
+      /<div id="articleList" class="article-list">[\s\S]*?<\/div>\s*<\/div>/,
+      `<div id="articleList" class="article-list">${cards}</div>`
     );
-
-    html = html.replace(
-      '<span id="articleCount"></span>',
-      `<span id="articleCount">${filtered.length} ARTICLES</span>`
-    );
-
-    html = replaceDivContents(html, "articleList", cards);
-
-    html = html.replace(
+    put(
       '<nav id="pagination" class="pagination" aria-label="기사 페이지 이동"></nav>',
       `<nav id="pagination" class="pagination" aria-label="기사 페이지 이동">${pagination}</nav>`
     );
@@ -770,7 +444,6 @@ async function renderNewsList(url, request, env) {
     const headers = new Headers(assetResponse.headers);
     headers.set("Content-Type", "text/html; charset=utf-8");
     headers.set("Cache-Control", "public, max-age=60, s-maxage=60");
-
     return new Response(html, {
       status: assetResponse.status,
       statusText: assetResponse.statusText,
@@ -778,16 +451,83 @@ async function renderNewsList(url, request, env) {
     });
   } catch (error) {
     console.error("뉴스 목록 서버 렌더링 오류:", error);
-
     const fallback = await env.ASSETS.fetch(new Request(assetUrl, {
       method: "GET",
       headers: request.headers
     }));
-
     return fallback;
   }
 }
 
+// ----------------------------------------
+// 서버 렌더링 홈 화면
+// ----------------------------------------
+
+async function renderHome(request, env) {
+  // 원본 HTML을 항상 새로 받도록 조건부 요청 헤더 없이 요청
+  const assetResponse = await env.ASSETS.fetch(new Request(new URL("/", request.url)));
+
+  if (!assetResponse.ok) return assetResponse;
+
+  const original = await assetResponse.text();
+  let html = original;
+
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT title, slug, excerpt, category, thumbnail_url, created_at
+       FROM articles
+       WHERE published = 1
+         AND slug IS NOT NULL
+         AND slug != ''
+       ORDER BY created_at DESC
+       LIMIT 6`
+    ).all();
+
+    if (results.length) {
+      const href = (a) => `/news/${encodeURIComponent(a.slug)}`;
+      const date = (a) => escapeHtml(formatDate(a.created_at));
+      const image = (a) => {
+        const src = safeUrl(a.thumbnail_url);
+        return src
+          ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(a.title)}" loading="lazy">`
+          : "";
+      };
+
+      const lead = results[0];
+
+      const sides = results.slice(1, 3).map((a) =>
+        `<a class="side-story" href="${href(a)}"><div class="story-thumb">${image(a)}</div><div class="side-story-copy"><span class="category">${escapeHtml(a.category || "LATEST NEWS")}</span><h3>${escapeHtml(a.title)}</h3><p>${date(a)}</p></div></a>`
+      ).join("");
+
+      const cards = results.map((a) =>
+        `<article class="news-card"><a class="news-art" href="${href(a)}" aria-label="${escapeHtml(a.title)}">${image(a)}</a><div class="category">${escapeHtml(a.category || "NEWS")}</div><h3><a href="${href(a)}">${escapeHtml(a.title)}</a></h3><p class="excerpt">${escapeHtml(a.excerpt)}</p><div class="meta">FANTUBE ARCHIVE MEDIA · ${date(a)}</div></article>`
+      ).join("");
+
+      // id로 찾은 요소의 안쪽 내용만 교체
+      const fill = (pattern, content) => {
+        html = html.replace(pattern, (match, open, close) => open + content + close);
+      };
+
+      fill(
+        /(<h1 class="lead-title" id="leadTitle">)[\s\S]*?(<\/h1>)/,
+        `<a href="${href(lead)}">${escapeHtml(lead.title)}</a>`
+      );
+      fill(/(<p class="lead-excerpt" id="leadExcerpt">)[\s\S]*?(<\/p>)/, escapeHtml(lead.excerpt));
+      fill(/(<div class="side-stories" id="sideStories">)[\s\S]*?<\/article>\s*(<\/div>)/, sides);
+      fill(/(<div class="news-grid" id="newsGrid">)\s*<p class="news-loading">[\s\S]*?<\/p>\s*(<\/div>)/, cards);
+    }
+  } catch (error) {
+    console.error("홈 화면 서버 렌더링 오류:", error);
+    html = original;
+  }
+
+  const headers = new Headers(assetResponse.headers);
+  headers.delete("ETag");
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("Cache-Control", "public, max-age=60");
+
+  return new Response(html, { status: 200, headers });
+}
 
 async function readBody(request) {
   try {
@@ -819,7 +559,6 @@ async function renderArticle(slug, env) {
 
     const title = String(article.title || "제목 없음");
     const description = makeArticleDescription(article);
-
     const canonical =
       `${SITE_URL}/news/${encodeURIComponent(article.slug)}`;
 
@@ -829,26 +568,32 @@ async function renderArticle(slug, env) {
     const dateModified = toIsoDate(dateValue);
 
     const bodyHtml = renderArticleBody(article.body);
+    const byline = getByline(article.body);
+    const authorLabel = byline
+      ? `${byline.name} ${byline.role}`
+      : "FANTUBE ARCHIVE MEDIA";
 
-    // 본문 첫 이미지와 대표 이미지 비교
-    const bodyFirstImage = getFirstBodyImageUrl(article.body);
+// 본문 첫 이미지와 대표 이미지 비교
+const bodyFirstImage = getFirstBodyImageUrl(article.body);
 
-    // 본문 첫 이미지와 대표 이미지가 다를 때만 대표 이미지 표시
-    const thumbnailHtml =
-      thumbnail && thumbnail !== bodyFirstImage
-        ? `
-          <figure class="article-photo">
-            <img
-              src="${escapeHtml(thumbnail)}"
-              alt="${escapeHtml(title)}"
-              fetchpriority="high"
-            >
-            <figcaption>
-              <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
-            </figcaption>
-          </figure>
-        `
-        : "";
+// 본문 첫 이미지와 대표 이미지가 다를 때만 대표 이미지를 별도로 표시
+const thumbnailHtml =
+  thumbnail && thumbnail !== bodyFirstImage
+    ? `
+      <figure class="article-photo">
+        <img
+          src="${escapeHtml(thumbnail)}"
+          alt="${escapeHtml(title)}"
+          fetchpriority="high"
+        >
+        <figcaption>
+          <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
+        </figcaption>
+      </figure>
+    `
+    : "";
+
+    
 
     const structuredData = {
       "@context": "https://schema.org",
@@ -861,10 +606,13 @@ async function renderArticle(slug, env) {
       "description": description,
       "datePublished": datePublished || undefined,
       "dateModified": dateModified || datePublished || undefined,
-      "author": {
-        "@type": "Organization",
-        "name": "FANTUBE ARCHIVE MEDIA"
-      },
+      "author": byline
+        ? { "@type": "Person", "name": byline.name, "jobTitle": byline.role }
+        : {
+            "@type": "Organization",
+            "name": "FANTUBE ARCHIVE MEDIA",
+            "url": `${SITE_URL}/about.html`
+          },
       "publisher": {
         "@type": "Organization",
         "name": "FANTUBE ARCHIVE MEDIA",
@@ -894,6 +642,7 @@ async function renderArticle(slug, env) {
 
   <link rel="canonical" href="${escapeHtml(canonical)}">
   <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
 
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="FANTUBE ARCHIVE MEDIA">
@@ -1068,7 +817,9 @@ async function renderArticle(slug, env) {
       .article-like-button {
         min-height: 44px;
       }
+    }
 
+    @media (max-width: 600px) {
       .article-page {
         padding: 65px 18px;
       }
@@ -1101,13 +852,12 @@ async function renderArticle(slug, env) {
     <h1 class="article-title">${escapeHtml(title)}</h1>
 
     <p class="article-meta">
-      FANTUBE ARCHIVE MEDIA
+      ${escapeHtml(authorLabel)}
       ${dateValue ? ` · ${escapeHtml(formatDate(dateValue))}` : ""}
     </p>
 
     <article class="article-body">
-      ${thumbnailHtml}
-
+    ${thumbnailHtml}
       <div class="article-content">
         ${bodyHtml}
       </div>
@@ -1120,7 +870,6 @@ async function renderArticle(slug, env) {
 
       <section class="article-reaction" aria-label="기사 좋아요">
         <p class="article-reaction-copy">이 기사가 마음에 드셨나요?</p>
-
         <button
           type="button"
           class="article-like-button"
@@ -1131,7 +880,6 @@ async function renderArticle(slug, env) {
           <span>좋아요</span>
           <span class="article-like-count" id="article-like-count">0</span>
         </button>
-
         <p class="article-like-status" id="article-like-status" role="status" aria-live="polite"></p>
       </section>
     </article>
@@ -1146,7 +894,6 @@ async function renderArticle(slug, env) {
     const countElement = document.getElementById("article-like-count");
     const statusElement = document.getElementById("article-like-status");
     const heartElement = button.querySelector(".article-like-heart");
-
     let liked = false;
 
     function getVisitorId() {
@@ -1161,11 +908,7 @@ async function renderArticle(slug, env) {
           } else {
             const bytes = new Uint8Array(16);
             crypto.getRandomValues(bytes);
-
-            visitorId = Array.from(
-              bytes,
-              value => value.toString(16).padStart(2, "0")
-            ).join("");
+            visitorId = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
           }
 
           localStorage.setItem(storageKey, visitorId);
@@ -1181,23 +924,14 @@ async function renderArticle(slug, env) {
 
     function updateLikeUI(data) {
       liked = Boolean(data.liked);
-
-      countElement.textContent =
-        Number(data.count || 0).toLocaleString("ko-KR");
-
-      button.setAttribute(
-        "aria-pressed",
-        liked ? "true" : "false"
-      );
-
+      countElement.textContent = Number(data.count || 0).toLocaleString("ko-KR");
+      button.setAttribute("aria-pressed", liked ? "true" : "false");
       heartElement.textContent = liked ? "♥" : "♡";
     }
 
     async function loadLikeState() {
       if (!visitorId) {
-        statusElement.textContent =
-          "브라우저 저장 기능을 사용할 수 없어 좋아요를 불러오지 못했습니다.";
-
+        statusElement.textContent = "브라우저 저장 기능을 사용할 수 없어 좋아요를 불러오지 못했습니다.";
         button.disabled = true;
         return;
       }
@@ -1208,26 +942,18 @@ async function renderArticle(slug, env) {
           visitor_id: visitorId
         });
 
-        const response = await fetch(
-          "/api/article-likes?" + params.toString(),
-          {
-            headers: { "Accept": "application/json" },
-            cache: "no-store"
-          }
-        );
+        const response = await fetch("/api/article-likes?" + params.toString(), {
+          headers: { "Accept": "application/json" },
+          cache: "no-store"
+        });
 
         const data = await response.json();
 
-        if (!response.ok) {
-          throw new Error(
-            data.error || "좋아요 정보를 불러오지 못했습니다."
-          );
-        }
+        if (!response.ok) throw new Error(data.error || "좋아요 정보를 불러오지 못했습니다.");
 
         updateLikeUI(data);
       } catch (error) {
-        statusElement.textContent =
-          "좋아요 정보를 불러오지 못했습니다. 새로고침해 주세요.";
+        statusElement.textContent = "좋아요 정보를 불러오지 못했습니다. 새로고침해 주세요.";
       }
     }
 
@@ -1253,20 +979,12 @@ async function renderArticle(slug, env) {
 
         const data = await response.json();
 
-        if (!response.ok) {
-          throw new Error(
-            data.error || "좋아요 처리에 실패했습니다."
-          );
-        }
+        if (!response.ok) throw new Error(data.error || "좋아요 처리에 실패했습니다.");
 
         updateLikeUI(data);
-
-        statusElement.textContent = liked
-          ? "이 기사에 좋아요를 표시했어요."
-          : "좋아요를 취소했어요.";
+        statusElement.textContent = liked ? "이 기사에 좋아요를 표시했어요." : "좋아요를 취소했어요.";
       } catch (error) {
-        statusElement.textContent =
-          "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+        statusElement.textContent = "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
       } finally {
         button.disabled = false;
       }
@@ -1289,11 +1007,7 @@ async function renderArticle(slug, env) {
 
   } catch (error) {
     console.error("기사 페이지 생성 오류:", error);
-
-    return articleErrorPage(
-      500,
-      "기사를 불러오는 중 오류가 발생했습니다."
-    );
+    return articleErrorPage(500, "기사를 불러오는 중 오류가 발생했습니다.");
   }
 }
 
@@ -1360,6 +1074,22 @@ function parseStructuredBody(body) {
   return null;
 }
 
+// ----------------------------------------
+// 작성자 표시 정보
+// ----------------------------------------
+
+function getByline(body) {
+  try {
+    const byline = JSON.parse(body)?.byline;
+    const name = String(byline?.name || "").trim();
+
+    if (!name) return null;
+
+    return { name, role: byline.role === "편집장" ? "편집장" : "기자" };
+  } catch {
+    return null;
+  }
+}
 
 // ----------------------------------------
 // 본문 첫 이미지 주소 확인
@@ -1385,7 +1115,6 @@ function getFirstBodyImageUrl(body) {
   return "";
 }
 
-
 // ----------------------------------------
 // 기사 본문 렌더링
 // ----------------------------------------
@@ -1397,14 +1126,17 @@ function renderArticleBody(body) {
     const html = blocks.map((block) => {
       if (!block || typeof block !== "object") return "";
 
+      // Admin에서 저장한 HTML 서식 블록
       if (block.type === "html") {
         return sanitizeStoredHTML(block.html);
       }
 
+      // 기존 텍스트 블록
       if (block.type === "text") {
         return renderTextBlock(block.text);
       }
 
+      // 이미지 블록
       if (block.type === "image") {
         return renderInlineImage(block);
       }
@@ -1415,6 +1147,7 @@ function renderArticleBody(body) {
     return html || "<p>등록된 본문이 없습니다.</p>";
   }
 
+  // 기존 일반 텍스트 본문
   return renderTextBlock(body);
 }
 
@@ -1481,8 +1214,10 @@ function sanitizeStoredHTML(input) {
     (original, tagName, attributes) => {
       const tag = tagName.toLowerCase();
 
+      // 허용되지 않은 태그는 태그 자체만 제거
       if (!allowedTags.has(tag)) return "";
 
+      // 닫는 태그
       if (original.startsWith("</")) {
         return `</${tag}>`;
       }
@@ -1498,6 +1233,7 @@ function sanitizeStoredHTML(input) {
         const name = match[1].toLowerCase();
         const value = match[2] ?? match[3] ?? match[4] ?? "";
 
+        // 허용된 CSS 스타일만 유지
         if (name === "style") {
           const styles = [];
 
@@ -1534,6 +1270,7 @@ function sanitizeStoredHTML(input) {
           }
         }
 
+        // 링크 주소는 HTTP/HTTPS만 허용
         if (tag === "a" && name === "href") {
           const href = safeUrl(value);
 
@@ -1554,6 +1291,8 @@ function sanitizeStoredHTML(input) {
 
   return html;
 }
+
+
 // ----------------------------------------
 // 일반 텍스트 본문
 // ----------------------------------------
@@ -1656,7 +1395,6 @@ function articleErrorPage(status, message) {
       line-height: 1.8;
       color: #888;
     }
-
     .article-error a {
       color: inherit;
     }
@@ -1846,7 +1584,7 @@ async function handleArticleLikes(request, env, url) {
   }
 
   try {
-    // 최초 요청 시 좋아요 테이블 준비
+    // 별도 D1 마이그레이션 없이 최초 요청 시 테이블을 준비한다.
     await env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS article_likes (
         article_id INTEGER NOT NULL,
@@ -1872,11 +1610,7 @@ async function handleArticleLikes(request, env, url) {
           `INSERT OR IGNORE INTO article_likes
            (article_id, visitor_id, created_at)
            VALUES (?, ?, ?)`
-        ).bind(
-          articleId,
-          visitorId,
-          new Date().toISOString()
-        ).run();
+        ).bind(articleId, visitorId, new Date().toISOString()).run();
       } else {
         await env.DB.prepare(
           `DELETE FROM article_likes
@@ -1890,6 +1624,7 @@ async function handleArticleLikes(request, env, url) {
        FROM article_likes
        WHERE article_id = ?`
     ).bind(articleId).first();
+
 
     const likedRow = await env.DB.prepare(
       `SELECT 1 AS liked
@@ -1906,10 +1641,7 @@ async function handleArticleLikes(request, env, url) {
 
   } catch (error) {
     console.error("기사 좋아요 처리 오류:", error);
-
-    return json({
-      error: "좋아요 처리 중 서버 오류가 발생했습니다."
-    }, 500);
+    return json({ error: "좋아요 처리 중 서버 오류가 발생했습니다." }, 500);
   }
 }
 
@@ -1946,8 +1678,8 @@ async function handleArticles(request, env, url) {
                   thumbnail_url, created_at, updated_at
            FROM articles
            WHERE ${id ? "id = ?" : "slug = ?"}
-  ${admin ? "" : "AND published = 1"}
-LIMIT 1`
+             AND published = 1
+           LIMIT 1`
         ).bind(id ? Number(id) : slug).first();
 
         if (!article) {
@@ -1996,7 +1728,9 @@ LIMIT 1`
     const slug = slugify(body.slug || title);
     const excerpt = String(body.excerpt || "");
 
+    // Admin에서 전달한 본문 JSON 문자열을 그대로 저장
     const articleBody = String(body.body || "");
+
     const category = String(body.category || "NEWS");
     const thumbnail = String(body.thumbnail_url || "");
     const published = body.published ? 1 : 0;
@@ -2133,7 +1867,7 @@ async function handleVideos(request, env, url) {
     }
 
     const title = String(body.title).trim();
-    const category = String(body.category || "OTHER");
+    const category = String(body.category || "FANCAM");
     const description = String(body.description || "");
     const shootDate = String(body.shoot_date || "");
     const published = body.published ? 1 : 0;
