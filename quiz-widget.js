@@ -99,6 +99,13 @@
       .quiz-ranking{padding:10px}
       .quiz-ranking-title{align-items:flex-start;flex-direction:column}
     }
+        /* 아이폰 입력창 자동 확대 방지 */
+    @media(max-width:700px){
+      .quiz-answer,
+      .quiz-nickname{
+        font-size:16px !important;
+      }
+    }
   `;
 
   document.head.appendChild(style);
