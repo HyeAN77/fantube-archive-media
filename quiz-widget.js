@@ -46,30 +46,31 @@
     .quiz-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;color:#777;font-size:9px}
     .quiz-sound{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
     .quiz-sound input{accent-color:var(--accent)}
-    .quiz-result{display:none;text-align:center;padding:16px 10px}
-    .quiz-result.show{display:block}
-    .quiz-result h3{font-size:21px;margin:0 0 4px}
-    .quiz-result-score{font:800 34px "DM Mono",monospace;color:var(--accent);margin:5px 0}
-    .quiz-result p{font-size:11px;color:#aaa;margin:3px 0 10px}
-    .quiz-ranking{max-width:500px;margin:14px auto 12px;padding:13px;border:1px solid #343a25;background:#141610;text-align:left}
-    .quiz-ranking-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
-    .quiz-ranking-title strong{font:700 11px "DM Mono",monospace;letter-spacing:.08em;color:var(--accent)}
-    .quiz-ranking-title span{font-size:9px;color:#888}
-    .quiz-register{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin-bottom:7px}
-    .quiz-nickname{height:36px;min-width:0;padding:0 10px;border:1px solid #3b3b3b;background:#080808;color:#fff;font:600 12px "Noto Sans KR",sans-serif;outline:none}
-    .quiz-nickname:focus{border-color:var(--accent)}
-    .quiz-register-button{height:36px;padding:0 12px;border:0;background:var(--accent);color:#090909;font-size:10px;font-weight:900;cursor:pointer}
-    .quiz-register-button:disabled{opacity:.45;cursor:not-allowed}
-    .quiz-rank-status{min-height:16px;margin:0 0 8px;font-size:9px;color:#aaa}
-    .quiz-rank-list{display:flex;flex-direction:column;gap:0}
-    .quiz-rank-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 2px;border-top:1px solid #292929;font-size:11px}
-    .quiz-rank-left{display:flex;align-items:center;gap:9px;min-width:0}
-    .quiz-rank-number{width:20px;color:#999;font:700 10px "DM Mono",monospace}
-    .quiz-rank-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eee}
-    .quiz-rank-score{flex:none;color:var(--accent);font:700 11px "DM Mono",monospace}
-    .quiz-rank-empty{padding:11px 0;text-align:center;color:#777;font-size:10px}
-    .quiz-restart{height:36px}
-    .quiz-shake{animation:fantubeQuizShake .28s ease}
+    
+.quiz-result{display:none;text-align:center;padding:10px 6px}
+.quiz-result.show{display:block}
+.quiz-result h3{font-size:18px;margin:0 0 2px}
+.quiz-result-score{font:800 28px "DM Mono",monospace;color:var(--accent);margin:2px 0}
+.quiz-result p{font-size:10px;color:#aaa;margin:2px 0 6px}
+.quiz-ranking{max-width:500px;margin:7px auto;padding:9px 12px;border:1px solid #343a25;background:#141610;text-align:left}
+.quiz-ranking-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.quiz-ranking-title strong{font:700 10px "DM Mono",monospace;letter-spacing:.08em;color:var(--accent)}
+.quiz-ranking-title span{font-size:9px;color:#888}
+.quiz-register{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:4px}
+.quiz-nickname{height:32px;min-width:0;padding:0 9px;border:1px solid #3b3b3b;background:#080808;color:#fff;font:600 11px "Noto Sans KR",sans-serif;outline:none}
+.quiz-nickname:focus{border-color:var(--accent)}
+.quiz-register-button{height:32px;padding:0 11px;border:0;background:var(--accent);color:#090909;font-size:10px;font-weight:900;cursor:pointer}
+.quiz-register-button:disabled{opacity:.45;cursor:not-allowed}
+.quiz-rank-status{min-height:14px;margin:0 0 4px;font-size:9px;color:#aaa}
+.quiz-rank-list{display:flex;flex-direction:column;gap:0;max-height:190px;overflow-y:auto;overscroll-behavior:contain}
+.quiz-rank-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 2px;border-top:1px solid #292929;font-size:10px}
+.quiz-rank-left{display:flex;align-items:center;gap:8px;min-width:0}
+.quiz-rank-number{width:20px;color:#999;font:700 10px "DM Mono",monospace}
+.quiz-rank-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eee}
+.quiz-rank-score{flex:none;color:var(--accent);font:700 10px "DM Mono",monospace}
+.quiz-rank-empty{padding:8px 0;text-align:center;color:#777;font-size:10px}
+.quiz-restart{height:32px;padding:0 14px;margin-top:2px}
+.quiz-shake{animation:fantubeQuizShake .28s ease}
     @keyframes fantubeQuizShake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
     .quiz-ace{animation:fantubeQuizAce .7s ease}
     @keyframes fantubeQuizAce{0%,100%{box-shadow:0 0 0 transparent}50%{box-shadow:0 0 30px #d8ff4570}}
