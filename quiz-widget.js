@@ -340,24 +340,33 @@ const groupMembers = {
 
   function shuffle(list){const a=list.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
   function updateStats(){els.time.textContent=Math.max(0,Math.ceil(timeLeft));els.score.textContent=score;els.combo.textContent=combo;els.best.textContent=best;els.time.style.color=timeLeft<=10?"#ff7777":"";}
-  function getHint(q){
+    function getHint(q){
     const lines=[];
+
     for(const item of q.answers){
       const key=clean(item.answer);
+
       if(item.category==="멤버"){
         const group=memberGroup[key];
-        if(group) lines.push(`${item.answer} → ${group} 소속`);
+        if(group) lines.push(`소속 그룹: ${group}`);
+
       }else if(item.category==="노래"){
         const group=songGroup[key];
-        if(group) lines.push(`${item.answer} → ${group}의 노래`);
+        if(group) lines.push(`발표 그룹: ${group}`);
+
       }else if(item.category==="그룹"){
         const members=groupMembers[key];
-        if(members && members.length) lines.push(`${item.answer} 멤버: ${members.join(" · ")}`);
+        if(members && members.length){
+          lines.push(`멤버: ${members.join(" · ")}`);
+        }
       }
     }
+
     const unique=[...new Set(lines)];
+
     if(unique.length) return unique.join(" / ");
-    return "이 문제와 연결된 멤버·그룹 정보는 아직 등록되지 않았어요.";
+
+    return "아직 이 문제의 힌트 정보가 등록되지 않았어요.";
   }
   function nextQuestion(){
     if(!deck.length){finish(true);return;}
