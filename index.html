@@ -51,7 +51,7 @@
   }
   </script>
 
-    <script type="application/ld+json">
+  <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebSite",
@@ -206,6 +206,73 @@
 
     .breaking-text a.fade-out{opacity:0}
     .breaking-text a:hover{color:var(--accent)}
+
+    /* WEATHER BAR */
+    .weather-strip{
+      background:#101010;
+      border-bottom:1px solid var(--line);
+    }
+
+    .weather-inner{
+      min-height:46px;
+      display:flex;
+      align-items:center;
+      gap:13px;
+      overflow:hidden;
+    }
+
+    .weather-label{
+      flex:none;
+      display:flex;
+      align-items:center;
+      gap:6px;
+      color:var(--accent);
+      font:10px "DM Mono",monospace;
+      letter-spacing:.08em;
+    }
+
+    .weather-divider{
+      width:1px;
+      height:15px;
+      background:#383838;
+      flex:none;
+    }
+
+    .weather-location{
+      font-size:11px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+
+    .weather-icon{
+      font-size:15px;
+      line-height:1;
+      flex:none;
+    }
+
+    .weather-temperature{
+      font:600 13px "Manrope",sans-serif;
+      white-space:nowrap;
+    }
+
+    .weather-condition{
+      color:#aaa;
+      font-size:11px;
+      white-space:nowrap;
+    }
+
+    .weather-extra{
+      margin-left:auto;
+      color:#999;
+      font:10px "DM Mono",monospace;
+      white-space:nowrap;
+    }
+
+    .weather-source{
+      color:#666;
+      font:9px "DM Mono",monospace;
+      white-space:nowrap;
+    }
 
     .hero{padding:58px 0 46px;border-bottom:1px solid var(--line)}
 
@@ -541,6 +608,18 @@
         line-height:1.9;
       }
       .footer-registration .registration-line{column-gap:12px}
+
+      .weather-inner{
+        min-height:44px;
+        gap:9px;
+      }
+
+      .weather-label{font-size:9px}
+      .weather-location{font-size:10px}
+      .weather-temperature{font-size:12px}
+      .weather-condition{font-size:10px}
+      .weather-extra{font-size:9px}
+      .weather-source{display:none}
     }
 
     @media(max-width:420px){
@@ -554,6 +633,9 @@
       .news-pagination{gap:5px}
       .page-btn{min-width:35px;height:36px;padding:0 8px;font-size:10px}
       .page-btn.arrow{min-width:52px}
+
+      .weather-inner{gap:7px}
+      .weather-extra{font-size:8px}
     }
 
     @media(prefers-reduced-motion:reduce){
@@ -607,6 +689,29 @@
       <div class="breaking-text" id="breakingText" aria-live="polite">
         FANTUBE ARCHIVE MEDIA · K-POP & ENTERTAINMENT NEWS
       </div>
+    </div>
+  </div>
+
+  <!-- WEATHER BAR -->
+  <div class="weather-strip" aria-label="지역별 날씨 정보">
+    <div class="wrap weather-inner">
+      <span class="weather-label">
+        <span>☀</span>
+        WEATHER
+      </span>
+
+      <span class="weather-divider"></span>
+
+      <span class="weather-location" id="weatherLocation">서울</span>
+      <span class="weather-icon" id="weatherIcon">☀️</span>
+      <span class="weather-temperature" id="weatherTemperature">--°C</span>
+      <span class="weather-condition" id="weatherCondition">날씨 확인 중</span>
+
+      <span class="weather-extra" id="weatherExtra">
+        최고 --° · 최저 --°
+      </span>
+
+      <span class="weather-source">OPEN-METEO</span>
     </div>
   </div>
 
@@ -1231,6 +1336,294 @@
       }
     }
 
+    // ==========================================
+    // WEATHER BAR
+    // 접속 지역 우선 표시 + 주요 도시 5초 순환
+    // 위치 확인 실패 시 서울 기본값
+    // ==========================================
+
+    const weatherCities = [
+      {name:"서울",lat:37.5665,lon:126.9780},
+      {name:"인천",lat:37.4563,lon:126.7052},
+      {name:"수원",lat:37.2636,lon:127.0286},
+      {name:"대전",lat:36.3504,lon:127.3845},
+      {name:"광주",lat:35.1595,lon:126.8526},
+      {name:"대구",lat:35.8714,lon:128.6014},
+      {name:"부산",lat:35.1796,lon:129.0756},
+      {name:"울산",lat:35.5384,lon:129.3114}
+    ];
+
+    const WEATHER_CACHE_TIME = 10 * 60 * 1000;
+    const WEATHER_INTERVAL = 5000;
+
+    let weatherTimer = null;
+
+    const weatherCodes = {
+      0:["맑음","☀️"],
+      1:["대체로 맑음","🌤️"],
+      2:["구름 조금","⛅"],
+      3:["흐림","☁️"],
+      45:["안개","🌫️"],
+      48:["안개","🌫️"],
+      51:["약한 이슬비","🌦️"],
+      53:["이슬비","🌦️"],
+      55:["강한 이슬비","🌧️"],
+      56:["어는 이슬비","🌧️"],
+      57:["어는 이슬비","🌧️"],
+      61:["약한 비","🌧️"],
+      63:["비","🌧️"],
+      65:["강한 비","🌧️"],
+      66:["어는 비","🌧️"],
+      67:["어는 비","🌧️"],
+      71:["약한 눈","🌨️"],
+      73:["눈","🌨️"],
+      75:["강한 눈","❄️"],
+      77:["싸락눈","🌨️"],
+      80:["소나기","🌦️"],
+      81:["소나기","🌧️"],
+      82:["강한 소나기","⛈️"],
+      85:["눈 소나기","🌨️"],
+      86:["강한 눈 소나기","❄️"],
+      95:["뇌우","⛈️"],
+      96:["우박 동반 뇌우","⛈️"],
+      99:["강한 뇌우","⛈️"]
+    };
+
+    function getWeatherCache(key){
+      try{
+        const cached = JSON.parse(localStorage.getItem(key) || "null");
+
+        if(
+          cached &&
+          cached.time &&
+          Date.now() - cached.time < WEATHER_CACHE_TIME
+        ){
+          return cached.data;
+        }
+      }catch(e){}
+
+      return null;
+    }
+
+    function setWeatherCache(key,data){
+      try{
+        localStorage.setItem(key,JSON.stringify({
+          time:Date.now(),
+          data
+        }));
+      }catch(e){}
+    }
+
+    async function fetchWeather(lat,lon,cacheKey){
+      const cached = getWeatherCache(cacheKey);
+
+      if(cached) return cached;
+
+      const url =
+        "https://api.open-meteo.com/v1/forecast" +
+        "?latitude=" + encodeURIComponent(lat) +
+        "&longitude=" + encodeURIComponent(lon) +
+        "&current=temperature_2m,weather_code" +
+        "&daily=temperature_2m_max,temperature_2m_min" +
+        "&timezone=Asia%2FSeoul" +
+        "&forecast_days=1";
+
+      const response = await fetch(url);
+
+      if(!response.ok){
+        throw new Error("날씨 API 응답 오류: " + response.status);
+      }
+
+      const data = await response.json();
+
+      if(
+        !data.current ||
+        !data.daily ||
+        !Array.isArray(data.daily.temperature_2m_max) ||
+        !Array.isArray(data.daily.temperature_2m_min)
+      ){
+        throw new Error("날씨 데이터 형식 오류");
+      }
+
+      const code = data.current.weather_code;
+      const condition = weatherCodes[code] || ["날씨 정보","🌡️"];
+
+      const result = {
+        temp:Math.round(data.current.temperature_2m),
+        condition:condition[0],
+        icon:condition[1],
+        high:Math.round(data.daily.temperature_2m_max[0]),
+        low:Math.round(data.daily.temperature_2m_min[0])
+      };
+
+      setWeatherCache(cacheKey,result);
+
+      return result;
+    }
+
+    function getVisitorPosition(){
+      return new Promise(resolve => {
+        if(!navigator.geolocation){
+          resolve(null);
+          return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+          position => {
+            resolve({
+              lat:position.coords.latitude,
+              lon:position.coords.longitude
+            });
+          },
+          () => resolve(null),
+          {
+            enableHighAccuracy:false,
+            timeout:6500,
+            maximumAge:600000
+          }
+        );
+      });
+    }
+
+    function getNearestCity(lat,lon){
+      let nearest = weatherCities[0];
+      let shortest = Infinity;
+
+      weatherCities.forEach(city => {
+        const distance =
+          Math.pow(city.lat-lat,2) +
+          Math.pow(city.lon-lon,2);
+
+        if(distance < shortest){
+          shortest = distance;
+          nearest = city;
+        }
+      });
+
+      return nearest;
+    }
+
+    function showWeather(item){
+      if(!item) return;
+
+      $("#weatherLocation").textContent = item.name;
+      $("#weatherIcon").textContent = item.icon;
+      $("#weatherTemperature").textContent = item.temp + "°C";
+      $("#weatherCondition").textContent = item.condition;
+
+      $("#weatherExtra").textContent =
+        "최고 " + item.high + "° · 최저 " + item.low + "°";
+    }
+
+    function startWeatherRotation(items){
+      if(weatherTimer){
+        clearInterval(weatherTimer);
+        weatherTimer = null;
+      }
+
+      if(!items.length) return;
+
+      let index = 0;
+
+      showWeather(items[index]);
+
+      if(items.length <= 1) return;
+
+      weatherTimer = setInterval(() => {
+        index = (index + 1) % items.length;
+        showWeather(items[index]);
+      },WEATHER_INTERVAL);
+    }
+
+    async function initWeather(){
+      const locationPromise = getVisitorPosition();
+
+      try{
+        // 주요 도시 날씨 조회
+        const cityResults = await Promise.all(
+          weatherCities.map(async city => {
+            try{
+              const data = await fetchWeather(
+                city.lat,
+                city.lon,
+                "fantube_weather_" + city.name
+              );
+
+              return {
+                name:city.name,
+                ...data
+              };
+            }catch(error){
+              console.warn(city.name + " 날씨 조회 실패",error);
+              return null;
+            }
+          })
+        );
+
+        const validCities = cityResults.filter(Boolean);
+        const position = await locationPromise;
+
+        let firstWeather = null;
+        let nearestCity = null;
+
+        // 방문자 접속 지역 날씨 우선 조회
+        if(position){
+          nearestCity = getNearestCity(position.lat,position.lon);
+
+          try{
+            const cacheKey =
+              "fantube_weather_location_" +
+              position.lat.toFixed(2) + "_" +
+              position.lon.toFixed(2);
+
+            const localData = await fetchWeather(
+              position.lat,
+              position.lon,
+              cacheKey
+            );
+
+            firstWeather = {
+              name:nearestCity.name + " · 접속 지역",
+              ...localData
+            };
+          }catch(error){
+            console.warn("접속 지역 날씨 조회 실패",error);
+          }
+        }
+
+        // 위치 조회 실패 또는 접속 지역 날씨 조회 실패 시 서울
+        if(!firstWeather){
+          firstWeather =
+            validCities.find(city => city.name === "서울") || null;
+        }
+
+        if(!firstWeather && !validCities.length){
+          $("#weatherLocation").textContent = "날씨 정보";
+          $("#weatherIcon").textContent = "🌡️";
+          $("#weatherTemperature").textContent = "--°C";
+          $("#weatherCondition").textContent = "정보를 불러오지 못했습니다.";
+          $("#weatherExtra").textContent = "";
+          return;
+        }
+
+        // 첫 번째 표시 지역은 순환 목록에서 제외
+        const firstCityName = firstWeather.name.replace(" · 접속 지역","");
+
+        const remainingCities = validCities.filter(city =>
+          city.name !== firstCityName
+        );
+
+        startWeatherRotation([
+          firstWeather,
+          ...remainingCities
+        ]);
+
+      }catch(error){
+        console.error("날씨 초기화 실패",error);
+        $("#weatherCondition").textContent = "날씨 정보를 불러오지 못했습니다.";
+      }
+    }
+
     $("#prevPage").addEventListener("click", () => {
       goToPage(currentPage - 1);
     });
@@ -1265,6 +1658,8 @@
       langButton.textContent = english ? "KO" : "EN";
     });
 
+    // 날씨와 기사 목록은 독립적으로 실행
+    initWeather();
     loadArticles();
   })();
   </script>
