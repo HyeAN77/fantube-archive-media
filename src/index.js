@@ -74,6 +74,83 @@ export default {
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 
+    
+        // Google 뉴스 전용 사이트맵
+    if (path === "/news-sitemap.xml" && request.method === "GET") {
+      try {
+        // 최근 48시간 이내 발행된 기사만 포함
+        const cutoff = new Date(
+          Date.now() - 48 * 60 * 60 * 1000
+        ).toISOString();
+
+        const { results } = await env.DB.prepare(
+          `SELECT title, slug, created_at
+           FROM articles
+           WHERE published = 1
+             AND slug IS NOT NULL
+             AND slug != ''
+             AND created_at >= ?
+           ORDER BY created_at DESC
+           LIMIT 1000`
+        ).bind(cutoff).all();
+
+        const newsItems = results
+          .map((article) => {
+            const publishedDate = new Date(article.created_at);
+
+            if (Number.isNaN(publishedDate.getTime())) {
+              return "";
+            }
+
+            const articleUrl =
+              `${SITE_URL}/news/${encodeURIComponent(article.slug)}`;
+
+            return `
+              <url>
+                <loc>${escapeXml(articleUrl)}</loc>
+                <news:news>
+                  <news:publication>
+                    <news:name>FANTUBE ARCHIVE MEDIA</news:name>
+                    <news:language>ko</news:language>
+                  </news:publication>
+                  <news:publication_date>${publishedDate.toISOString()}</news:publication_date>
+                  <news:title>${escapeXml(article.title)}</news:title>
+                </news:news>
+              </url>
+            `;
+          })
+          .filter(Boolean);
+
+        const xml =
+          `<?xml version="1.0" encoding="UTF-8"?>\n` +
+          `<urlset
+            xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+            xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"
+          >\n` +
+          newsItems.join("\n") +
+          `\n</urlset>`;
+
+        return new Response(xml, {
+          headers: {
+            "Content-Type": "application/xml; charset=utf-8",
+            "Cache-Control": "public, max-age=300"
+          }
+        });
+
+      } catch (error) {
+        console.error("Google 뉴스 사이트맵 생성 오류:", error);
+
+        return new Response(
+          "Google 뉴스 사이트맵 생성에 실패했습니다.",
+          {
+            status: 500,
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8"
+            }
+          }
+        );
+      }
+    }
     // 자동 사이트맵 생성
     if (path === "/sitemap.xml" && request.method === "GET") {
       try {
