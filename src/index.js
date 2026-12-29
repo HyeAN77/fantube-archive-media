@@ -7,7 +7,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // 홈 화면 서버 렌더링
+    // 홈 화면 서버 렌더링: 최신 기사 제목과 링크를 HTML에 미리 채움
     if (path === "/" && request.method === "GET") {
       return renderHome(request, env);
     }
@@ -19,7 +19,7 @@ export default {
       return redirect(target.toString());
     }
 
-    // 뉴스 목록 서버 렌더링
+    // 뉴스 목록 서버 렌더링: 검색엔진이 기사 제목과 링크를 HTML에서 바로 읽을 수 있도록 처리
     if (path === "/news-list" && request.method === "GET") {
       return renderNewsList(url, request, env);
     }
@@ -74,9 +74,11 @@ export default {
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 
-    // Google 뉴스 전용 사이트맵
+    
+        // Google 뉴스 전용 사이트맵
     if (path === "/news-sitemap.xml" && request.method === "GET") {
       try {
+        // 최근 48시간 이내 발행된 기사만 포함
         const cutoff = new Date(
           Date.now() - 48 * 60 * 60 * 1000
         ).toISOString();
@@ -149,7 +151,6 @@ export default {
         );
       }
     }
-
     // 자동 사이트맵 생성
     if (path === "/sitemap.xml" && request.method === "GET") {
       try {
@@ -300,6 +301,11 @@ export default {
       return handleImageUpload(request, env);
     }
 
+    // 퀴즈 랭킹 API
+    if (path === "/api/quiz-ranking") {
+      return handleQuizRanking(request, env);
+    }
+
     // 기사 좋아요 API
     if (path === "/api/article-likes") {
       return handleArticleLikes(request, env, url);
@@ -383,12 +389,12 @@ function safeUrl(value) {
   }
 }
 
-
 // ----------------------------------------
 // 서버 렌더링 뉴스 목록 페이지
 // ----------------------------------------
 
 async function renderNewsList(url, request, env) {
+  // ".html"을 붙이면 Cloudflare가 리디렉션을 돌려주므로 확장자 없이 요청
   const assetUrl = new URL("/news-list", url.origin);
 
   try {
@@ -417,67 +423,31 @@ async function renderNewsList(url, request, env) {
       INTERVIEW: "ENTERTAINMENT",
       FANTUBE: "CULTURE"
     };
-
-    const validCategories = [
-      "K-POP",
-      "ENTERTAINMENT",
-      "PERFORMANCE",
-      "CULTURE"
-    ];
-
+    const validCategories = ["K-POP", "ENTERTAINMENT", "PERFORMANCE", "CULTURE"];
     const normalizeCategory = (category) => {
       const value = String(category || "").trim().toUpperCase();
       if (validCategories.includes(value)) return value;
       return legacyMap[value] || "ENTERTAINMENT";
     };
 
-    const requestedCategory = String(
-      url.searchParams.get("category") || "ALL"
-    ).toUpperCase();
-
-    const selectedCategory =
-      requestedCategory === "ALL" ||
-      validCategories.includes(requestedCategory)
-        ? requestedCategory
-        : "ALL";
-
+    const requestedCategory = String(url.searchParams.get("category") || "ALL").toUpperCase();
+    const selectedCategory = requestedCategory === "ALL" || validCategories.includes(requestedCategory)
+      ? requestedCategory
+      : "ALL";
     const pageSize = 6;
-
     const filtered = selectedCategory === "ALL"
       ? results
-      : results.filter(
-          article =>
-            normalizeCategory(article.category) === selectedCategory
-        );
-
-    const totalPages = Math.max(
-      1,
-      Math.ceil(filtered.length / pageSize)
-    );
-
-    const requestedPage = Number.parseInt(
-      url.searchParams.get("page") || "1",
-      10
-    );
-
-    const currentPage = Math.min(
-      totalPages,
-      Math.max(
-        1,
-        Number.isFinite(requestedPage) ? requestedPage : 1
-      )
-    );
-
+      : results.filter(article => normalizeCategory(article.category) === selectedCategory);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const requestedPage = Number.parseInt(url.searchParams.get("page") || "1", 10);
+    const currentPage = Math.min(totalPages, Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1));
     const start = (currentPage - 1) * pageSize;
     const pageArticles = filtered.slice(start, start + pageSize);
 
     const formatDate = (value) => {
       if (!value) return "";
-
       const date = new Date(value);
-
       if (Number.isNaN(date.getTime())) return String(value);
-
       return new Intl.DateTimeFormat("ko-KR", {
         year: "numeric",
         month: "2-digit",
@@ -490,13 +460,10 @@ async function renderNewsList(url, request, env) {
       ? pageArticles.map(article => {
           const title = escapeHtml(article.title);
           const excerpt = escapeHtml(article.excerpt || "");
-          const category = escapeHtml(
-            normalizeCategory(article.category)
-          );
+          const category = escapeHtml(normalizeCategory(article.category));
           const date = escapeHtml(formatDate(article.created_at));
           const href = `/news/${encodeURIComponent(article.slug)}`;
           const imageUrl = safeUrl(article.thumbnail_url);
-
           const image = imageUrl
             ? `<img class="article-image" src="${escapeHtml(imageUrl)}" alt="${title}" loading="lazy" decoding="async">`
             : '<div class="no-image">FANTUBE ARCHIVE</div>';
@@ -507,47 +474,24 @@ async function renderNewsList(url, request, env) {
 
     const pageHref = (page) => {
       const query = new URLSearchParams();
-
-      if (selectedCategory !== "ALL") {
-        query.set("category", selectedCategory);
-      }
-
-      if (page > 1) {
-        query.set("page", String(page));
-      }
-
+      if (selectedCategory !== "ALL") query.set("category", selectedCategory);
+      if (page > 1) query.set("page", String(page));
       const text = query.toString();
-
       return "/news-list" + (text ? "?" + text : "");
     };
 
+    // 검색엔진이 2페이지 이후를 따라갈 수 있도록 버튼 대신 링크로 출력
     const pageLink = (page, label, disabled, active) => disabled
       ? `<button type="button" disabled>${label}</button>`
       : `<a href="${escapeHtml(pageHref(page))}" data-page="${page}"${active ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
 
     let pagination = "";
-
     if (totalPages > 1) {
-      pagination += pageLink(
-        currentPage - 1,
-        "이전",
-        currentPage === 1
-      );
-
+      pagination += pageLink(currentPage - 1, "이전", currentPage === 1);
       for (let page = 1; page <= totalPages; page++) {
-        pagination += pageLink(
-          page,
-          page,
-          false,
-          page === currentPage
-        );
+        pagination += pageLink(page, page, false, page === currentPage);
       }
-
-      pagination += pageLink(
-        currentPage + 1,
-        "다음",
-        currentPage === totalPages
-      );
+      pagination += pageLink(currentPage + 1, "다음", currentPage === totalPages);
     }
 
     const titleMap = {
@@ -557,9 +501,9 @@ async function renderNewsList(url, request, env) {
       PERFORMANCE: "PERFORMANCE",
       CULTURE: "CULTURE"
     };
-
     const activeTitle = titleMap[selectedCategory] || "LATEST NEWS";
 
+    // 치환값을 함수로 넘겨야 제목 속 "$" 문자가 HTML을 깨뜨리지 않음
     const put = (pattern, value) => {
       html = html.replace(pattern, () => value);
     };
@@ -568,57 +512,42 @@ async function renderNewsList(url, request, env) {
       /<link rel="canonical" href="[^"]*">/,
       `<link rel="canonical" href="${escapeHtml(SITE_URL + pageHref(currentPage))}">`
     );
-
-    put(
-      '<h2 id="listTitle">LATEST NEWS</h2>',
-      `<h2 id="listTitle">${activeTitle}</h2>`
-    );
-
-    put(
-      '<span id="articleCount"></span>',
-      `<span id="articleCount">${filtered.length} ARTICLES</span>`
-    );
-
+    put('<h2 id="listTitle">LATEST NEWS</h2>', `<h2 id="listTitle">${activeTitle}</h2>`);
+    put('<span id="articleCount"></span>', `<span id="articleCount">${filtered.length} ARTICLES</span>`);
     put(
       /<div id="articleList" class="article-list">[\s\S]*?<\/div>\s*<\/div>/,
       `<div id="articleList" class="article-list">${cards}</div>`
     );
-
     put(
       '<nav id="pagination" class="pagination" aria-label="기사 페이지 이동"></nav>',
       `<nav id="pagination" class="pagination" aria-label="기사 페이지 이동">${pagination}</nav>`
     );
 
     const headers = new Headers(assetResponse.headers);
-
     headers.set("Content-Type", "text/html; charset=utf-8");
     headers.set("Cache-Control", "public, max-age=60, s-maxage=60");
-
     return new Response(html, {
       status: assetResponse.status,
       statusText: assetResponse.statusText,
       headers
     });
-
   } catch (error) {
     console.error("뉴스 목록 서버 렌더링 오류:", error);
-
-    return env.ASSETS.fetch(new Request(assetUrl, {
+    const fallback = await env.ASSETS.fetch(new Request(assetUrl, {
       method: "GET",
       headers: request.headers
     }));
+    return fallback;
   }
 }
-
 
 // ----------------------------------------
 // 서버 렌더링 홈 화면
 // ----------------------------------------
 
 async function renderHome(request, env) {
-  const assetResponse = await env.ASSETS.fetch(
-    new Request(new URL("/", request.url))
-  );
+  // 원본 HTML을 항상 새로 받도록 조건부 요청 헤더 없이 요청
+  const assetResponse = await env.ASSETS.fetch(new Request(new URL("/", request.url)));
 
   if (!assetResponse.ok) return assetResponse;
 
@@ -639,10 +568,8 @@ async function renderHome(request, env) {
     if (results.length) {
       const href = (a) => `/news/${encodeURIComponent(a.slug)}`;
       const date = (a) => escapeHtml(formatDate(a.created_at));
-
       const image = (a) => {
         const src = safeUrl(a.thumbnail_url);
-
         return src
           ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(a.title)}" loading="lazy">`
           : "";
@@ -658,41 +585,25 @@ async function renderHome(request, env) {
         `<article class="news-card"><a class="news-art" href="${href(a)}" aria-label="${escapeHtml(a.title)}">${image(a)}</a><div class="category">${escapeHtml(a.category || "NEWS")}</div><h3><a href="${href(a)}">${escapeHtml(a.title)}</a></h3><p class="excerpt">${escapeHtml(a.excerpt)}</p><div class="meta">FANTUBE ARCHIVE MEDIA · ${date(a)}</div></article>`
       ).join("");
 
+      // id로 찾은 요소의 안쪽 내용만 교체
       const fill = (pattern, content) => {
-        html = html.replace(
-          pattern,
-          (match, open, close) => open + content + close
-        );
+        html = html.replace(pattern, (match, open, close) => open + content + close);
       };
 
       fill(
         /(<h1 class="lead-title" id="leadTitle">)[\s\S]*?(<\/h1>)/,
         `<a href="${href(lead)}">${escapeHtml(lead.title)}</a>`
       );
-
-      fill(
-        /(<p class="lead-excerpt" id="leadExcerpt">)[\s\S]*?(<\/p>)/,
-        escapeHtml(lead.excerpt)
-      );
-
-      fill(
-        /(<div class="side-stories" id="sideStories">)[\s\S]*?<\/article>\s*(<\/div>)/,
-        sides
-      );
-
-      fill(
-        /(<div class="news-grid" id="newsGrid">)\s*<p class="news-loading">[\s\S]*?<\/p>\s*(<\/div>)/,
-        cards
-      );
+      fill(/(<p class="lead-excerpt" id="leadExcerpt">)[\s\S]*?(<\/p>)/, escapeHtml(lead.excerpt));
+      fill(/(<div class="side-stories" id="sideStories">)[\s\S]*?<\/article>\s*(<\/div>)/, sides);
+      fill(/(<div class="news-grid" id="newsGrid">)\s*<p class="news-loading">[\s\S]*?<\/p>\s*(<\/div>)/, cards);
     }
-
   } catch (error) {
     console.error("홈 화면 서버 렌더링 오류:", error);
     html = original;
   }
 
   const headers = new Headers(assetResponse.headers);
-
   headers.delete("ETag");
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "public, max-age=60");
@@ -734,58 +645,52 @@ async function renderArticle(slug, env) {
       `${SITE_URL}/news/${encodeURIComponent(article.slug)}`;
 
     const thumbnail = safeUrl(article.thumbnail_url);
-
-    // 발행일시와 수정일시 처리
     const datePublished = toIsoDate(article.created_at);
-    const dateModified = toIsoDate(article.updated_at) || datePublished;
-
-    const createdTime = article.created_at
-      ? new Date(article.created_at)
-      : null;
-
-    const updatedTime = article.updated_at
-      ? new Date(article.updated_at)
-      : null;
-
-    // 실제 수정된 경우에만 수정일시 표시
-    const hasModification =
-      createdTime &&
-      updatedTime &&
-      !Number.isNaN(createdTime.getTime()) &&
-      !Number.isNaN(updatedTime.getTime()) &&
-      updatedTime.getTime() > createdTime.getTime();
-
-    const publishedLabel = formatDateTime(article.created_at);
-    const modifiedLabel = hasModification
+    const createdTimestamp = article.created_at
+      ? new Date(article.created_at).getTime()
+      : NaN;
+    const updatedTimestamp = article.updated_at
+      ? new Date(article.updated_at).getTime()
+      : NaN;
+    const wasModified =
+      Number.isFinite(createdTimestamp) &&
+      Number.isFinite(updatedTimestamp) &&
+      updatedTimestamp > createdTimestamp;
+    const dateModified = wasModified
+      ? toIsoDate(article.updated_at)
+      : datePublished;
+    const publishedDisplay = formatDateTime(article.created_at);
+    const modifiedDisplay = wasModified
       ? formatDateTime(article.updated_at)
       : "";
 
     const bodyHtml = renderArticleBody(article.body);
     const byline = getByline(article.body);
-
     const authorLabel = byline
       ? `${byline.name} ${byline.role}`
       : "FANTUBE ARCHIVE MEDIA";
 
-    // 본문 첫 이미지와 대표 이미지 비교
-    const bodyFirstImage = getFirstBodyImageUrl(article.body);
+// 본문 첫 이미지와 대표 이미지 비교
+const bodyFirstImage = getFirstBodyImageUrl(article.body);
 
-    // 본문 첫 이미지와 대표 이미지가 다를 때만 대표 이미지를 별도로 표시
-    const thumbnailHtml =
-      thumbnail && thumbnail !== bodyFirstImage
-        ? `
-          <figure class="article-photo">
-            <img
-              src="${escapeHtml(thumbnail)}"
-              alt="${escapeHtml(title)}"
-              fetchpriority="high"
-            >
-            <figcaption>
-              <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
-            </figcaption>
-          </figure>
-        `
-        : "";
+// 본문 첫 이미지와 대표 이미지가 다를 때만 대표 이미지를 별도로 표시
+const thumbnailHtml =
+  thumbnail && thumbnail !== bodyFirstImage
+    ? `
+      <figure class="article-photo">
+        <img
+          src="${escapeHtml(thumbnail)}"
+          alt="${escapeHtml(title)}"
+          fetchpriority="high"
+        >
+        <figcaption>
+          <span class="photo-credit">PHOTO © FANTUBE ARCHIVE MEDIA</span>
+        </figcaption>
+      </figure>
+    `
+    : "";
+
+    
 
     const structuredData = {
       "@context": "https://schema.org",
@@ -799,11 +704,7 @@ async function renderArticle(slug, env) {
       "datePublished": datePublished || undefined,
       "dateModified": dateModified || datePublished || undefined,
       "author": byline
-        ? {
-            "@type": "Person",
-            "name": byline.name,
-            "jobTitle": byline.role
-          }
+        ? { "@type": "Person", "name": byline.name, "jobTitle": byline.role }
         : {
             "@type": "Organization",
             "name": "FANTUBE ARCHIVE MEDIA",
@@ -883,7 +784,6 @@ async function renderArticle(slug, env) {
       margin: 20px 0 36px;
       color: #888;
       font-size: 13px;
-      white-space: nowrap;
     }
 
     .article-body {
@@ -1014,7 +914,9 @@ async function renderArticle(slug, env) {
       .article-like-button {
         min-height: 44px;
       }
+    }
 
+    @media (max-width: 600px) {
       .article-page {
         padding: 65px 18px;
       }
@@ -1032,11 +934,6 @@ async function renderArticle(slug, env) {
       .article-photo {
         margin: 28px 0;
       }
-
-      .article-meta {
-        white-space: normal;
-        line-height: 1.8;
-      }
     }
   </style>
 </head>
@@ -1053,13 +950,16 @@ async function renderArticle(slug, env) {
 
     <p class="article-meta">
       ${escapeHtml(authorLabel)}
-      ${publishedLabel ? ` · 발행 ${escapeHtml(publishedLabel)}` : ""}
-      ${modifiedLabel ? ` · 수정 ${escapeHtml(modifiedLabel)}` : ""}
+      ${publishedDisplay
+        ? ` · 발행 <time datetime="${escapeHtml(datePublished)}">${escapeHtml(publishedDisplay)}</time>`
+        : ""}
+      ${modifiedDisplay
+        ? ` · 수정 <time datetime="${escapeHtml(dateModified)}">${escapeHtml(modifiedDisplay)}</time>`
+        : ""}
     </p>
 
     <article class="article-body">
-      ${thumbnailHtml}
-
+    ${thumbnailHtml}
       <div class="article-content">
         ${bodyHtml}
       </div>
@@ -1072,7 +972,6 @@ async function renderArticle(slug, env) {
 
       <section class="article-reaction" aria-label="기사 좋아요">
         <p class="article-reaction-copy">이 기사가 마음에 드셨나요?</p>
-
         <button
           type="button"
           class="article-like-button"
@@ -1083,13 +982,7 @@ async function renderArticle(slug, env) {
           <span>좋아요</span>
           <span class="article-like-count" id="article-like-count">0</span>
         </button>
-
-        <p
-          class="article-like-status"
-          id="article-like-status"
-          role="status"
-          aria-live="polite"
-        ></p>
+        <p class="article-like-status" id="article-like-status" role="status" aria-live="polite"></p>
       </section>
     </article>
   </main>
@@ -1103,7 +996,6 @@ async function renderArticle(slug, env) {
     const countElement = document.getElementById("article-like-count");
     const statusElement = document.getElementById("article-like-status");
     const heartElement = button.querySelector(".article-like-heart");
-
     let liked = false;
 
     function getVisitorId() {
@@ -1118,11 +1010,7 @@ async function renderArticle(slug, env) {
           } else {
             const bytes = new Uint8Array(16);
             crypto.getRandomValues(bytes);
-
-            visitorId = Array.from(
-              bytes,
-              value => value.toString(16).padStart(2, "0")
-            ).join("");
+            visitorId = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
           }
 
           localStorage.setItem(storageKey, visitorId);
@@ -1138,24 +1026,14 @@ async function renderArticle(slug, env) {
 
     function updateLikeUI(data) {
       liked = Boolean(data.liked);
-
-      countElement.textContent = Number(
-        data.count || 0
-      ).toLocaleString("ko-KR");
-
-      button.setAttribute(
-        "aria-pressed",
-        liked ? "true" : "false"
-      );
-
+      countElement.textContent = Number(data.count || 0).toLocaleString("ko-KR");
+      button.setAttribute("aria-pressed", liked ? "true" : "false");
       heartElement.textContent = liked ? "♥" : "♡";
     }
 
     async function loadLikeState() {
       if (!visitorId) {
-        statusElement.textContent =
-          "브라우저 저장 기능을 사용할 수 없어 좋아요를 불러오지 못했습니다.";
-
+        statusElement.textContent = "브라우저 저장 기능을 사용할 수 없어 좋아요를 불러오지 못했습니다.";
         button.disabled = true;
         return;
       }
@@ -1166,29 +1044,18 @@ async function renderArticle(slug, env) {
           visitor_id: visitorId
         });
 
-        const response = await fetch(
-          "/api/article-likes?" + params.toString(),
-          {
-            headers: {
-              "Accept": "application/json"
-            },
-            cache: "no-store"
-          }
-        );
+        const response = await fetch("/api/article-likes?" + params.toString(), {
+          headers: { "Accept": "application/json" },
+          cache: "no-store"
+        });
 
         const data = await response.json();
 
-        if (!response.ok) {
-          throw new Error(
-            data.error || "좋아요 정보를 불러오지 못했습니다."
-          );
-        }
+        if (!response.ok) throw new Error(data.error || "좋아요 정보를 불러오지 못했습니다.");
 
         updateLikeUI(data);
-
       } catch (error) {
-        statusElement.textContent =
-          "좋아요 정보를 불러오지 못했습니다. 새로고침해 주세요.";
+        statusElement.textContent = "좋아요 정보를 불러오지 못했습니다. 새로고침해 주세요.";
       }
     }
 
@@ -1214,22 +1081,12 @@ async function renderArticle(slug, env) {
 
         const data = await response.json();
 
-        if (!response.ok) {
-          throw new Error(
-            data.error || "좋아요 처리에 실패했습니다."
-          );
-        }
+        if (!response.ok) throw new Error(data.error || "좋아요 처리에 실패했습니다.");
 
         updateLikeUI(data);
-
-        statusElement.textContent = liked
-          ? "이 기사에 좋아요를 표시했어요."
-          : "좋아요를 취소했어요.";
-
+        statusElement.textContent = liked ? "이 기사에 좋아요를 표시했어요." : "좋아요를 취소했어요.";
       } catch (error) {
-        statusElement.textContent =
-          "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
-
+        statusElement.textContent = "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
       } finally {
         button.disabled = false;
       }
@@ -1252,11 +1109,7 @@ async function renderArticle(slug, env) {
 
   } catch (error) {
     console.error("기사 페이지 생성 오류:", error);
-
-    return articleErrorPage(
-      500,
-      "기사를 불러오는 중 오류가 발생했습니다."
-    );
+    return articleErrorPage(500, "기사를 불러오는 중 오류가 발생했습니다.");
   }
 }
 
@@ -1290,7 +1143,6 @@ function makeArticleDescription(article) {
 
       return "";
     }).join(" ");
-
   } else {
     text = String(article.body || "").replace(/<[^>]*>/g, " ");
   }
@@ -1317,14 +1169,12 @@ function parseStructuredBody(body) {
     ) {
       return parsed.blocks;
     }
-
   } catch {
     // 기존 일반 텍스트 본문
   }
 
   return null;
 }
-
 
 // ----------------------------------------
 // 작성자 표시 정보
@@ -1337,16 +1187,11 @@ function getByline(body) {
 
     if (!name) return null;
 
-    return {
-      name,
-      role: byline.role === "편집장" ? "편집장" : "기자"
-    };
-
+    return { name, role: byline.role === "편집장" ? "편집장" : "기자" };
   } catch {
     return null;
   }
 }
-
 
 // ----------------------------------------
 // 본문 첫 이미지 주소 확인
@@ -1371,7 +1216,6 @@ function getFirstBodyImageUrl(body) {
 
   return "";
 }
-
 
 // ----------------------------------------
 // 기사 본문 렌더링
@@ -1629,27 +1473,31 @@ function formatDate(value) {
   }).format(date).replace(/\. /g, ".").replace(/\.$/, "");
 }
 
-
-// 발행일시 및 수정일시 표시용
-// 한국 시간 기준, 초 단위 없이 시:분까지만 표시
+ // 기사 발행·수정 시각 표시: 한국 시간 기준 연.월.일 시:분
 function formatDateTime(value) {
   if (!value) return "";
 
   const date = new Date(value);
 
   if (Number.isNaN(date.getTime())) {
-    return String(value);
+    return "";
   }
 
-  return new Intl.DateTimeFormat("ko-KR", {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Seoul"
-  }).format(date);
+    hourCycle: "h23"
+  }).formatToParts(date);
+
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value])
+  );
+
+  return `${values.year}.${values.month}.${values.day} ${values.hour}:${values.minute}`;
 }
 
 
@@ -1676,7 +1524,6 @@ function articleErrorPage(status, message) {
       line-height: 1.8;
       color: #888;
     }
-
     .article-error a {
       color: inherit;
     }
@@ -1823,6 +1670,91 @@ async function handleImageUpload(request, env) {
 
 
 // ----------------------------------------
+// K-POP 초성 퀴즈 랭킹 API
+// ----------------------------------------
+
+async function handleQuizRanking(request, env) {
+  if (request.method !== "GET" && request.method !== "POST") {
+    return json({ error: "지원하지 않는 요청입니다." }, 405);
+  }
+
+  try {
+    // 최초 호출 시 랭킹 테이블 자동 생성
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS quiz_rankings (
+        nickname_key TEXT PRIMARY KEY,
+        nickname TEXT NOT NULL,
+        score INTEGER NOT NULL CHECK(score >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`
+    ).run();
+
+    if (request.method === "POST") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "요청 내용을 확인할 수 없습니다." }, 400);
+      }
+
+      const nickname = String(body?.nickname || "").trim().replace(/\s+/g, " ");
+      const score = Number(body?.score);
+      const nicknameLength = [...nickname].length;
+
+      if (
+        nicknameLength < 2 ||
+        nicknameLength > 12 ||
+        !/^[\p{L}\p{N}_ -]+$/u.test(nickname)
+      ) {
+        return json({ error: "닉네임은 한글·영문·숫자·공백·밑줄로 2~12자 입력해 주세요." }, 400);
+      }
+
+      if (!Number.isSafeInteger(score) || score < 0 || score > 3000) {
+        return json({ error: "점수 정보가 올바르지 않습니다." }, 400);
+      }
+
+      const nicknameKey = nickname.toLocaleLowerCase("ko-KR");
+      const now = new Date().toISOString();
+      const existing = await env.DB.prepare(
+        `SELECT score FROM quiz_rankings WHERE nickname_key = ? LIMIT 1`
+      ).bind(nicknameKey).first();
+
+      await env.DB.prepare(
+        `INSERT INTO quiz_rankings (nickname_key, nickname, score, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(nickname_key) DO UPDATE SET
+           nickname = excluded.nickname,
+           score = excluded.score,
+           updated_at = excluded.updated_at
+         WHERE excluded.score > quiz_rankings.score`
+      ).bind(nicknameKey, nickname, score, now, now).run();
+
+      const updated = !existing || score > Number(existing.score);
+      const { results } = await env.DB.prepare(
+        `SELECT nickname, score FROM quiz_rankings
+         ORDER BY score DESC, updated_at ASC, nickname COLLATE NOCASE ASC
+         LIMIT 10`
+      ).all();
+
+      return json({ ok: true, updated, rankings: results || [] });
+    }
+
+    const { results } = await env.DB.prepare(
+      `SELECT nickname, score FROM quiz_rankings
+       ORDER BY score DESC, updated_at ASC, nickname COLLATE NOCASE ASC
+       LIMIT 10`
+    ).all();
+
+    return json({ ok: true, rankings: results || [] });
+  } catch (error) {
+    console.error("퀴즈 랭킹 처리 오류:", error);
+    return json({ error: "랭킹을 처리하는 중 서버 오류가 발생했습니다." }, 500);
+  }
+}
+
+
+// ----------------------------------------
 // 기사 좋아요 API
 // ----------------------------------------
 
@@ -1892,12 +1824,7 @@ async function handleArticleLikes(request, env, url) {
           `INSERT OR IGNORE INTO article_likes
            (article_id, visitor_id, created_at)
            VALUES (?, ?, ?)`
-        ).bind(
-          articleId,
-          visitorId,
-          new Date().toISOString()
-        ).run();
-
+        ).bind(articleId, visitorId, new Date().toISOString()).run();
       } else {
         await env.DB.prepare(
           `DELETE FROM article_likes
@@ -1911,6 +1838,7 @@ async function handleArticleLikes(request, env, url) {
        FROM article_likes
        WHERE article_id = ?`
     ).bind(articleId).first();
+
 
     const likedRow = await env.DB.prepare(
       `SELECT 1 AS liked
@@ -1927,10 +1855,7 @@ async function handleArticleLikes(request, env, url) {
 
   } catch (error) {
     console.error("기사 좋아요 처리 오류:", error);
-
-    return json({
-      error: "좋아요 처리 중 서버 오류가 발생했습니다."
-    }, 500);
+    return json({ error: "좋아요 처리 중 서버 오류가 발생했습니다." }, 500);
   }
 }
 
@@ -1993,10 +1918,7 @@ async function handleArticles(request, env, url) {
 
     } catch (error) {
       console.error("기사 조회 오류:", error);
-
-      return json({
-        error: "기사 조회에 실패했습니다."
-      }, 500);
+      return json({ error: "기사 조회에 실패했습니다." }, 500);
     }
   }
 
@@ -2069,19 +1991,14 @@ async function handleArticles(request, env, url) {
       ).run();
 
       if (!result.meta.changes) {
-        return json({
-          error: "해당 기사를 찾을 수 없습니다."
-        }, 404);
+        return json({ error: "해당 기사를 찾을 수 없습니다." }, 404);
       }
 
       return json({ ok: true });
 
     } catch (error) {
       console.error("기사 저장 오류:", error);
-
-      return json({
-        error: "기사 저장에 실패했습니다."
-      }, 500);
+      return json({ error: "기사 저장에 실패했습니다." }, 500);
     }
   }
 
@@ -2092,25 +2009,18 @@ async function handleArticles(request, env, url) {
       ).bind(Number(id)).run();
 
       if (!result.meta.changes) {
-        return json({
-          error: "해당 기사를 찾을 수 없습니다."
-        }, 404);
+        return json({ error: "해당 기사를 찾을 수 없습니다." }, 404);
       }
 
       return json({ ok: true });
 
     } catch (error) {
       console.error("기사 삭제 오류:", error);
-
-      return json({
-        error: "기사 삭제에 실패했습니다."
-      }, 500);
+      return json({ error: "기사 삭제에 실패했습니다." }, 500);
     }
   }
 
-  return json({
-    error: "지원하지 않는 요청입니다."
-  }, 405);
+  return json({ error: "지원하지 않는 요청입니다." }, 405);
 }
 
 
@@ -2143,10 +2053,7 @@ async function handleVideos(request, env, url) {
 
     } catch (error) {
       console.error("영상 조회 오류:", error);
-
-      return json({
-        error: "영상 조회에 실패했습니다."
-      }, 500);
+      return json({ error: "영상 조회에 실패했습니다." }, 500);
     }
   }
 
@@ -2220,19 +2127,14 @@ async function handleVideos(request, env, url) {
       ).run();
 
       if (!result.meta.changes) {
-        return json({
-          error: "해당 영상을 찾을 수 없습니다."
-        }, 404);
+        return json({ error: "해당 영상을 찾을 수 없습니다." }, 404);
       }
 
       return json({ ok: true });
 
     } catch (error) {
       console.error("영상 저장 오류:", error);
-
-      return json({
-        error: "영상 저장에 실패했습니다."
-      }, 500);
+      return json({ error: "영상 저장에 실패했습니다." }, 500);
     }
   }
 
@@ -2243,23 +2145,16 @@ async function handleVideos(request, env, url) {
       ).bind(Number(id)).run();
 
       if (!result.meta.changes) {
-        return json({
-          error: "해당 영상을 찾을 수 없습니다."
-        }, 404);
+        return json({ error: "해당 영상을 찾을 수 없습니다." }, 404);
       }
 
       return json({ ok: true });
 
     } catch (error) {
       console.error("영상 삭제 오류:", error);
-
-      return json({
-        error: "영상 삭제에 실패했습니다."
-      }, 500);
+      return json({ error: "영상 삭제에 실패했습니다." }, 500);
     }
   }
 
-  return json({
-    error: "지원하지 않는 요청입니다."
-  }, 405);
+  return json({ error: "지원하지 않는 요청입니다." }, 405);
 }
