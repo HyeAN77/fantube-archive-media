@@ -419,7 +419,73 @@ const groupMembers = {
   function renderRankings(rows){els.rankList.replaceChildren();if(!Array.isArray(rows)||!rows.length){const empty=document.createElement("div");empty.className="quiz-rank-empty";empty.textContent="아직 등록된 기록이 없습니다. 첫 번째 랭커가 되어보세요!";els.rankList.appendChild(empty);return;}rows.slice(0,10).forEach((row,index)=>{const line=document.createElement("div");line.className="quiz-rank-row";const left=document.createElement("div");left.className="quiz-rank-left";const number=document.createElement("span");number.className="quiz-rank-number";number.textContent=index<3?["🥇","🥈","🥉"][index]:String(index+1);const name=document.createElement("span");name.className="quiz-rank-name";name.textContent=row.nickname;const points=document.createElement("strong");points.className="quiz-rank-score";points.textContent=`${Number(row.score)||0}점`;left.append(number,name);line.append(left,points);els.rankList.appendChild(line);});}
   async function loadRankings(){els.rankList.innerHTML='<div class="quiz-rank-empty">랭킹을 불러오는 중입니다.</div>';try{const response=await fetch("/api/quiz-ranking",{headers:{"Accept":"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||"랭킹을 불러오지 못했습니다.");renderRankings(data.rankings);}catch(error){els.rankList.innerHTML='<div class="quiz-rank-empty">랭킹 서버 연결을 확인해 주세요.</div>';els.rankStatus.textContent="랭킹 API가 연결되면 TOP 10이 표시됩니다.";}}
   async function registerScore(event){event.preventDefault();if(scoreSubmitted)return;const nickname=els.nickname.value.trim().replace(/\s+/g," ");if([...nickname].length<2||[...nickname].length>12){els.rankStatus.textContent="닉네임은 2~12자로 입력해 주세요.";return;}els.registerButton.disabled=true;els.rankStatus.textContent="점수를 등록하고 있습니다...";try{const response=await fetch("/api/quiz-ranking",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({nickname,score:Math.max(0,score)})});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||"점수 등록에 실패했습니다.");scoreSubmitted=true;els.nickname.disabled=true;els.registerButton.textContent="등록 완료";els.rankStatus.textContent=data.updated?"점수가 랭킹에 반영됐습니다! 같은 닉네임은 최고 점수만 기록됩니다.":"기존 기록보다 낮거나 같은 점수입니다. 최고 기록은 유지됩니다.";renderRankings(data.rankings);}catch(error){els.rankStatus.textContent=error.message||"점수 등록에 실패했습니다.";els.registerButton.disabled=false;}}
-  function submitAnswer(value){if(!running||!current||answered)return;const answer=clean(value);if(!answer){setFeedback("정답을 입력해 주세요.");return;}const accepted=current.answers.some(item=>clean(item.answer)===answer);answered=true;if(accepted){combo++;const points=combo===1?10:combo===2?12:combo===3?15:combo===4?18:20;score+=points;correctSound();if(combo===10){setFeedback("FANTUBE ACE! 10연속 정답! 대단해요!","good");els.panel.classList.remove("quiz-ace");void els.panel.offsetWidth;els.panel.classList.add("quiz-ace");}else setFeedback(`정답! +${points}점${combo>1?` · ${combo}연속 콤보`:""}`,"good");updateStats();window.setTimeout(()=>{if(running)nextQuestion();},420);}else{combo=0;timeLeft=Math.max(0,timeLeft-5);wrongSound();els.panel.classList.remove("quiz-shake");void els.panel.offsetWidth;els.panel.classList.add("quiz-shake");setFeedback("땡! 오답입니다. 시간 5초 차감!","bad");updateStats();if(timeLeft<=0)finish();else window.setTimeout(()=>{if(running)nextQuestion();},550);}}
+  
+function submitAnswer(value){
+  if(!running||!current||answered)return;
+
+  const answer=clean(value);
+  if(!answer){
+    setFeedback("정답을 입력해 주세요.");
+    return;
+  }
+
+  const accepted=current.answers.some(item=>clean(item.answer)===answer);
+  answered=true;
+
+  if(accepted){
+    combo++;
+
+    const points=combo===1?10:combo===2?12:combo===3?15:combo===4?18:20;
+    score+=points;
+    timeLeft+=5;
+
+    correctSound();
+
+    if(combo===10){
+      setFeedback("FANTUBE ACE! 10연속 정답! 대단해요!","good");
+      els.panel.classList.remove("quiz-ace");
+      void els.panel.offsetWidth;
+      els.panel.classList.add("quiz-ace");
+    }else{
+      setFeedback(`정답! +${points}점 · 시간 +5초${combo>1?` · ${combo}연속 콤보`:""}`,"good");
+    }
+
+    updateStats();
+    window.setTimeout(()=>{
+      if(running)nextQuestion();
+    },420);
+
+  }else{
+    combo=0;
+    timeLeft=Math.max(0,timeLeft-5);
+
+    wrongSound();
+
+    els.panel.classList.remove("quiz-shake");
+    void els.panel.offsetWidth;
+    els.panel.classList.add("quiz-shake");
+
+    const correctAnswers=[
+      ...new Set(current.answers.map(item=>item.answer))
+    ];
+
+    setFeedback(
+      `오답! 정답은 ${correctAnswers.join(" / ")}입니다. 시간 -5초`,
+      "bad"
+    );
+
+    updateStats();
+
+    if(timeLeft<=0){
+      finish();
+    }else{
+      window.setTimeout(()=>{
+        if(running)nextQuestion();
+      },1000);
+    }
+  }
+}
+
   function start(){if(timer)clearInterval(timer);score=0;combo=0;timeLeft=60;current=null;deck=shuffle(questionBank);scoreSubmitted=false;running=true;els.play.style.display="";els.result.classList.remove("show");els.nickname.disabled=false;els.nickname.value="";els.registerButton.disabled=false;els.registerButton.textContent="점수 등록";els.rankStatus.textContent="닉네임을 등록하면 최고 점수가 랭킹에 반영됩니다.";els.panel.classList.add("open");els.start.textContent="게임 진행 중...";els.start.disabled=true;setFeedback("정답을 입력하고 Enter를 누르세요!");updateStats();nextQuestion();timer=setInterval(()=>{if(!running)return;timeLeft=Math.max(0,timeLeft-.1);updateStats();if(timeLeft<=0)finish();},100);}
   function finish(allCleared=false){if(!running)return;running=false;if(timer)clearInterval(timer);timer=null;if(score>best){best=score;try{localStorage.setItem(BEST_KEY,String(best));}catch(e){}}updateStats();els.play.style.display="none";els.result.classList.add("show");els.final.textContent=score+"점";els.resultTitle.textContent=allCleared?"ALL CLEAR!":(score>=200?"FANTUBE ACE!":"TIME OVER!");els.resultMessage.textContent=`총 ${score}점 · 최고 기록 ${best}점 · ${questionBank.length}개 초성 문제로 다시 도전해 보세요!`;els.start.hidden=true;els.start.disabled=false;els.rankStatus.textContent="닉네임을 등록하면 최고 점수가 랭킹에 반영됩니다.";loadRankings();}
 
