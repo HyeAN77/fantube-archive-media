@@ -670,6 +670,48 @@ async function renderArticle(slug, env) {
       ? `${byline.name} ${byline.role}`
       : "FANTUBE ARCHIVE MEDIA";
 
+
+    // 현재 기사를 제외한 최신 공개 기사 3개
+    let latestArticlesHtml = "";
+    try {
+      const { results: latestArticles } = await env.DB.prepare(
+        `SELECT title, slug, category, thumbnail_url, created_at
+         FROM articles
+         WHERE published = 1
+           AND slug IS NOT NULL
+           AND slug != ''
+           AND id != ?
+         ORDER BY created_at DESC
+         LIMIT 3`
+      ).bind(Number(article.id)).all();
+
+      latestArticlesHtml = latestArticles.map((item) => {
+        const itemTitle = escapeHtml(item.title || "제목 없음");
+        const itemCategory = escapeHtml(item.category || "NEWS");
+        const itemDate = escapeHtml(formatDate(item.created_at));
+        const itemHref = `/news/${encodeURIComponent(item.slug)}`;
+        const itemThumbnail = safeUrl(item.thumbnail_url);
+        const imageHtml = itemThumbnail
+          ? `<img src="${escapeHtml(itemThumbnail)}" alt="" loading="lazy" decoding="async">`
+          : `<span class="latest-article-no-image" aria-hidden="true">FANTUBE</span>`;
+
+        return `
+          <a class="latest-article-item" href="${escapeHtml(itemHref)}">
+            <span class="latest-article-thumb">${imageHtml}</span>
+            <span class="latest-article-info">
+              <strong class="latest-article-title">${itemTitle}</strong>
+              <span class="latest-article-meta">
+                <span>${itemCategory}</span>
+                ${itemDate ? `<span>${itemDate}</span>` : ""}
+              </span>
+            </span>
+          </a>
+        `;
+      }).join("");
+    } catch (error) {
+      console.error("최신 기사 목록 조회 오류:", error);
+    }
+
 // 본문 첫 이미지와 대표 이미지 비교
 const bodyFirstImage = getFirstBodyImageUrl(article.body);
 
@@ -832,6 +874,102 @@ const thumbnailHtml =
       margin-top: 48px;
     }
 
+    .latest-articles {
+      margin: 52px 0 10px;
+      padding-top: 26px;
+      border-top: 1px solid rgba(128,128,128,.2);
+    }
+
+    .latest-articles-heading {
+      margin: 0 0 16px;
+      color: #eee;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: .02em;
+    }
+
+    .latest-article-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .latest-article-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+      padding: 0 0 12px;
+      border-bottom: 1px solid rgba(128,128,128,.12);
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .latest-article-item:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .latest-article-item:hover .latest-article-title {
+      color: #d8ff45;
+    }
+
+    .latest-article-thumb {
+      display: flex;
+      flex: 0 0 88px;
+      width: 88px;
+      height: 62px;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: 4px;
+      background: #202020;
+    }
+
+    .latest-article-thumb img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .latest-article-no-image {
+      color: #888;
+      font-family: "DM Mono", monospace;
+      font-size: 9px;
+      letter-spacing: .04em;
+    }
+
+    .latest-article-info {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .latest-article-title {
+      display: -webkit-box;
+      overflow: hidden;
+      color: #eee;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      transition: color .2s;
+    }
+
+    .latest-article-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      color: #888;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
     .article-reaction {
       display: flex;
       flex-direction: column;
@@ -964,11 +1102,14 @@ const thumbnailHtml =
         ${bodyHtml}
       </div>
 
-      <p>
-        <a href="/#archive">
-          FANTUBE ARCHIVE MEDIA 영상 아카이브 둘러보기 ↗
-        </a>
-      </p>
+      ${latestArticlesHtml ? `
+      <section class="latest-articles" aria-label="최신 기사">
+        <h2 class="latest-articles-heading">최신 기사</h2>
+        <div class="latest-article-list">
+          ${latestArticlesHtml}
+        </div>
+      </section>
+      ` : ""}
 
       <section class="article-reaction" aria-label="기사 좋아요">
         <p class="article-reaction-copy">이 기사가 마음에 드셨나요?</p>
